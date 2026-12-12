@@ -5,7 +5,11 @@ set(CONFIG_APPLICATION_DEFINED_SYSCALL true)
 find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
 project(iqs9151_work_cb_test)
 
-set(ZMK_APP_DIR ${CMAKE_CURRENT_LIST_DIR}/../../../../zmk/app)
+if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/../../../zmk/app")
+    set(ZMK_APP_DIR "${CMAKE_CURRENT_LIST_DIR}/../../../zmk/app")
+else()
+    set(ZMK_APP_DIR "${CMAKE_CURRENT_LIST_DIR}/../../../../zmk/app")
+endif()
 zephyr_syscall_header(${ZMK_APP_DIR}/include/drivers/behavior.h)
 zephyr_syscall_header(${ZMK_APP_DIR}/include/drivers/input_processor.h)
 
@@ -16,6 +20,7 @@ target_sources(app PRIVATE
 
 target_include_directories(app PRIVATE
     ../../drivers/input
+    ../../include
 )
 
 target_compile_definitions(app PRIVATE
@@ -36,6 +41,9 @@ target_compile_definitions(app PRIVATE
     CONFIG_INPUT_IQS9151_1F_TAP_MOVE=25
     CONFIG_INPUT_IQS9151_1F_PRESSHOLD_ENABLE=1
     CONFIG_INPUT_IQS9151_1F_TAPDRAG_GAP_MAX_MS=230
+    CONFIG_INPUT_IQS9151_1F_TAPDRAG_LOCK_ENABLE=0
+    CONFIG_INPUT_IQS9151_1F_TAPDRAG_LOCK_MS=500
+    CONFIG_INPUT_IQS9151_1F_TAPDRAG_LOCK_TIMEOUT_MS=0
     CONFIG_INPUT_IQS9151_2F_TAP_ENABLE=1
     CONFIG_INPUT_IQS9151_2F_TAP_MAX_MS=130
     CONFIG_INPUT_IQS9151_2F_TAP_MOVE=30

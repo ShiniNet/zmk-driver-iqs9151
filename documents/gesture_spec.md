@@ -43,6 +43,12 @@
     (`CONFIG_INPUT_IQS9151_1F_TAPDRAG_GAP_MAX_MS`)
   - `ONE_FINGER_TAPDRAG_GAP_MAX_MS = 230`
     (`CONFIG_INPUT_IQS9151_1F_TAPDRAG_GAP_MAX_MS`)
+  - `ONE_FINGER_TAPDRAG_LOCK_ENABLE = n`
+    (`CONFIG_INPUT_IQS9151_1F_TAPDRAG_LOCK_ENABLE`)
+  - `ONE_FINGER_TAPDRAG_LOCK_MS = 500`
+    (`CONFIG_INPUT_IQS9151_1F_TAPDRAG_LOCK_MS`)
+  - `ONE_FINGER_TAPDRAG_LOCK_TIMEOUT_MS = 0`
+    (`CONFIG_INPUT_IQS9151_1F_TAPDRAG_LOCK_TIMEOUT_MS`, `0`=無効)
 - 2F:
   - `TWO_FINGER_TAP_MAX_MS = 130` (`CONFIG_INPUT_IQS9151_2F_TAP_MAX_MS`)
   - `TWO_FINGER_TAP_MOVE = 30` (`CONFIG_INPUT_IQS9151_2F_TAP_MOVE`)
@@ -94,7 +100,17 @@
       （ダブルクリック相当）
   - 2回目Touch継続:
     - 上記Tap条件を外れた場合は Drag扱いとして `INPUT_BTN_0` press を維持
-    - finger-up で `INPUT_BTN_0` release
+    - 通常（ドラッグロック未発動時）は finger-up で `INPUT_BTN_0` release
+  - 1F TapDrag ロック（`CONFIG_INPUT_IQS9151_1F_TAPDRAG_LOCK_ENABLE=y` / `1f_drag_lock_enable=true`）:
+    - 発動条件: 2回目タッチ開始から移動の有無を問わず `1f_drag_lock_ms` ms 以上継続
+    - 発動中:
+      - finger-up 後も `INPUT_BTN_0` press を維持し、再タッチで何度でも送りドラッグ可能
+      - 1F カーソル慣性も利用可能（再タッチ `0->1` で慣性停止）
+      - 2F スクロール・2F ピンチ・3F スワイプ等はロックを維持したまま実行可能
+    - 解除条件:
+      - 1F / 2F / 3F のいずれかのタップでクリックを出さずに `INPUT_BTN_0` release のみ送出（2F/3Fタップ設定が OFF でも解除可能）
+      - `1f_drag_lock_timeout_ms > 0` の場合、指離れかつ慣性停止後の無操作が設定時間を超えると自動解除
+      - `SHOW_RESET` 検出時も解除
 - 1F Cursor Inertia:
   - 発動: `1->0` release かつ hold release 由来でない場合のみ
   - 直近 `CONFIG_INPUT_IQS9151_CURSOR_INERTIA_RECENT_WINDOW_MS` ms の
@@ -293,3 +309,6 @@
 - 2026-04-09: 2F scroll inertia の停止条件に新規 1F 接触 (`0->1`) を追加
   - scroll inertia 動作中に新しい 1F タッチが始まった場合は inertia を停止する
   - 既存の `2->1->0` tail 抑止仕様とは独立で、tail の `2->1` は停止条件に含めない
+- 2026-12-12: 1F TapDrag ロック（ドラッグ保持）機能を追加
+  - 2回目タッチ開始から移動の有無を問わず `1f_drag_lock_ms` 以上継続で `INPUT_BTN_0` をロック保持
+  - ロック中も 1F カーソル慣性・2F スクロール等を利用可能とし、1〜3F タップ（クリック抑止）または無操作タイムアウト（`1f_drag_lock_timeout_ms`）で解除

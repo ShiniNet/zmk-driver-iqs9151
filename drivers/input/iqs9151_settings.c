@@ -94,7 +94,7 @@ IQS9151_DEFINE_INT_SETTING(iqs9151_s_in_scroll_min_samples, "in_scroll_min_sampl
 IQS9151_DEFINE_INT_SETTING(iqs9151_s_in_scroll_min_speed, "in_scroll_min_speed",
                            CONFIG_INPUT_IQS9151_SCROLL_INERTIA_MIN_AVG_SPEED, 1, 500);
 
-/* 1-finger gesture settings (5) */
+/* 1-finger gesture settings (8) */
 IQS9151_DEFINE_BOOL_SETTING(iqs9151_s_1f_tap_enable, "1f_tap_enable",
                             IS_ENABLED(CONFIG_INPUT_IQS9151_1F_TAP_ENABLE));
 IQS9151_DEFINE_INT_SETTING(iqs9151_s_1f_tap_max_ms, "1f_tap_max_ms",
@@ -105,6 +105,12 @@ IQS9151_DEFINE_BOOL_SETTING(iqs9151_s_1f_tap_drag_enable, "1f_tap_drag_enable",
                             IS_ENABLED(CONFIG_INPUT_IQS9151_1F_PRESSHOLD_ENABLE));
 IQS9151_DEFINE_INT_SETTING(iqs9151_s_1f_tap_drag_gap_ms, "1f_tap_drag_gap_ms",
                            CONFIG_INPUT_IQS9151_1F_TAPDRAG_GAP_MAX_MS, 1, 1000);
+IQS9151_DEFINE_BOOL_SETTING(iqs9151_s_1f_drag_lock_enable, "1f_drag_lock_enable",
+                            IS_ENABLED(CONFIG_INPUT_IQS9151_1F_TAPDRAG_LOCK_ENABLE));
+IQS9151_DEFINE_INT_SETTING(iqs9151_s_1f_drag_lock_ms, "1f_drag_lock_ms",
+                           CONFIG_INPUT_IQS9151_1F_TAPDRAG_LOCK_MS, 100, 3000);
+IQS9151_DEFINE_INT_SETTING(iqs9151_s_1f_drag_lock_timeout_ms, "1f_drag_lock_timeout_ms",
+                           CONFIG_INPUT_IQS9151_1F_TAPDRAG_LOCK_TIMEOUT_MS, 0, 30000);
 
 /* 2-finger gesture settings (11) */
 IQS9151_DEFINE_BOOL_SETTING(iqs9151_s_2f_tap_enable, "2f_tap_enable",
@@ -207,6 +213,12 @@ static void iqs9151_apply_custom_settings(void) {
     cfg.tap_drag_1f_enable = read_bool_or(&iqs9151_s_1f_tap_drag_enable, cfg.tap_drag_1f_enable);
     cfg.tap_drag_1f_gap_ms =
         (uint16_t)read_int32_or(&iqs9151_s_1f_tap_drag_gap_ms, cfg.tap_drag_1f_gap_ms);
+    cfg.tap_drag_1f_lock_enable =
+        read_bool_or(&iqs9151_s_1f_drag_lock_enable, cfg.tap_drag_1f_lock_enable);
+    cfg.tap_drag_1f_lock_ms =
+        (uint16_t)read_int32_or(&iqs9151_s_1f_drag_lock_ms, cfg.tap_drag_1f_lock_ms);
+    cfg.tap_drag_1f_lock_timeout_ms =
+        (uint16_t)read_int32_or(&iqs9151_s_1f_drag_lock_timeout_ms, cfg.tap_drag_1f_lock_timeout_ms);
 
     /* 2F */
     cfg.tap_2f_enable = read_bool_or(&iqs9151_s_2f_tap_enable, cfg.tap_2f_enable);

@@ -132,6 +132,31 @@ config INPUT_IQS9151_1F_TAPDRAG_GAP_MAX_MS
       Maximum time to keep BTN0 pressed after a 1F tap while waiting
       for a second touch (driver-side).
 
+config INPUT_IQS9151_1F_TAPDRAG_LOCK_ENABLE
+    bool "IQS9151 single-finger TapDrag lock enable"
+    default n
+    help
+      Enable single-finger TapDrag lock (drag hold) in the driver.
+      When enabled, holding the second touch of a 1F TapDrag for at least
+      CONFIG_INPUT_IQS9151_1F_TAPDRAG_LOCK_MS keeps BTN0 pressed after
+      lifting the finger until unlocked by a 1F/2F/3F tap or timeout.
+
+config INPUT_IQS9151_1F_TAPDRAG_LOCK_MS
+    int "IQS9151 single-finger TapDrag lock hold threshold (ms)"
+    range 100 3000
+    default 500
+    help
+      Minimum duration of the 1F TapDrag second touch required to engage
+      drag lock (driver-side).
+
+config INPUT_IQS9151_1F_TAPDRAG_LOCK_TIMEOUT_MS
+    int "IQS9151 single-finger TapDrag lock inactivity timeout (ms, 0=off)"
+    range 0 30000
+    default 0
+    help
+      Auto-release timeout in milliseconds while 1F TapDrag lock is active
+      with no touch or inertia activity. Set to 0 to disable auto-release.
+
 config INPUT_IQS9151_CURSOR_INERTIA_ENABLE
     bool "IQS9151 cursor inertia enable"
     default y

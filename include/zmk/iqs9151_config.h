@@ -44,6 +44,9 @@ struct iqs9151_runtime_config {
     int32_t tap_1f_move;
     bool tap_drag_1f_enable;
     uint16_t tap_drag_1f_gap_ms;
+    bool tap_drag_1f_lock_enable;
+    uint16_t tap_drag_1f_lock_ms;
+    uint16_t tap_drag_1f_lock_timeout_ms;
 
     /* 2-finger gestures */
     bool tap_2f_enable;

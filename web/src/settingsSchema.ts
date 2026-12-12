@@ -310,7 +310,7 @@ export const IQS9151_SETTINGS_SCHEMA: SettingSchemaItem[] = [
     },
   },
 
-  // 1-Finger Gestures (5)
+  // 1-Finger Gestures (8)
   {
     key: "1f_tap_enable",
     section: "gesture_1f",
@@ -379,6 +379,50 @@ export const IQS9151_SETTINGS_SCHEMA: SettingSchemaItem[] = [
     description: {
       ja: "1回目のタップ後に2回目タッチを待つ最大時間",
       en: "Max wait window after 1F tap to engage drag hold.",
+    },
+  },
+  {
+    key: "1f_drag_lock_enable",
+    section: "gesture_1f",
+    type: "bool",
+    defaultValue: false,
+    dependsOn: "1f_tap_drag_enable",
+    label: { ja: "1本指 TapDrag ロック（ドラッグ保持）", en: "1-Finger TapDrag Lock (Drag Hold)" },
+    description: {
+      ja: "TapDrag の2回目タッチを一定時間以上続けると指を離してもドラッグ状態を維持します（1〜3本指タップで解除・ロック中も慣性/2Fスクロール可）",
+      en: "Keep MB1 latched after lifting if the 2nd TapDrag touch lasts long enough (unlock with any 1F–3F tap; inertia and 2F scroll remain active).",
+    },
+  },
+  {
+    key: "1f_drag_lock_ms",
+    section: "gesture_1f",
+    type: "int32",
+    defaultValue: 500,
+    min: 100,
+    max: 3000,
+    step: 50,
+    unit: "ms",
+    dependsOn: "1f_drag_lock_enable",
+    label: { ja: "ドラッグロック発動時間", en: "Drag Lock Hold Time" },
+    description: {
+      ja: "2回目タッチ開始からこの時間以上タッチを継続（移動中も可）するとドラッグロックが発動します",
+      en: "Minimum duration of the 2nd TapDrag touch (even while moving) to latch drag lock.",
+    },
+  },
+  {
+    key: "1f_drag_lock_timeout_ms",
+    section: "gesture_1f",
+    type: "int32",
+    defaultValue: 0,
+    min: 0,
+    max: 30000,
+    step: 500,
+    unit: "ms",
+    dependsOn: "1f_drag_lock_enable",
+    label: { ja: "無操作自動解除タイムアウト（0=無効）", en: "Drag Lock Auto-Release Timeout (0 = Off)" },
+    description: {
+      ja: "ドラッグロック中に無操作（指離れ・慣性停止）がこの時間続くと自動で解除します。0 で無制限",
+      en: "Automatically release drag lock after this idle duration with no touch or inertia. Set to 0 to disable.",
     },
   },
 
