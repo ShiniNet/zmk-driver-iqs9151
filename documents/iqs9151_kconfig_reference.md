@@ -1,6 +1,7 @@
 # IQS9151 Driver Kconfig Reference
 
 この文書は `drivers/input/Kconfig` の内容を、ドライバ全体の設定一覧として整理したものです。
+通常 ZMK 環境では `.conf` の静的設定だけで全機能を設定でき、`CONFIG_INPUT_IQS9151_CUSTOM_SETTINGS=y`（DYA Studio / 専用 Web UI 連携）を有効化した場合は、各 Kconfig 値がそのまま Web UI 側のデフォルト値（Reset 時の復帰値）になります。
 
 ## 1. Driver Core & DYA Studio Integration
 
@@ -11,9 +12,9 @@
 |`CONFIG_INPUT_IQS9151_LOG_LEVEL`|int|`INPUT_LOG_LEVEL` (LOG有効時), それ以外 `0`|ドライバログレベル|
 |`CONFIG_INPUT_IQS9151_INIT_PRIORITY`|int|`80`|ドライバ初期化優先度|
 
-## 2. Rotation
+## 2. Rotation (IC Hardware)
 
-`CONFIG_INPUT_IQS9151_ROTATE` choice により以下のいずれか1つを選択します（既定: `ROTATE_0`）。
+`CONFIG_INPUT_IQS9151_ROTATE` choice により以下のいずれか1つを選択します（既定: `ROTATE_0`）。IC レジスタ側の 90° 単位回転です。
 
 |Symbol|Type|Default|役割|
 | - | - | - | - |
@@ -33,7 +34,7 @@
 |`CONFIG_INPUT_IQS9151_DYNAMIC_FILTER_TOP_SPEED`|int|`511`|Dynamic Filter Top Speed（有効域 `0..2047`）|
 |`CONFIG_INPUT_IQS9151_DYNAMIC_FILTER_BOTTOM_BETA`|int|`20`|Dynamic Filter Bottom Beta|
 
-## 3.5 Pointer & Scroll Transform (Driver-side)
+## 4. Pointer & Scroll Transform (Driver-side)
 
 DYA Studio / 専用 Web UI を導入しない ZMK 環境でも静的に設定でき、`CONFIG_INPUT_IQS9151_CUSTOM_SETTINGS=y` 有効時は Web UI のデフォルト値（Reset 時の復帰値）にもなります。
 
@@ -47,7 +48,7 @@ DYA Studio / 専用 Web UI を導入しない ZMK 環境でも静的に設定で
 |`CONFIG_INPUT_IQS9151_SCROLL_INVERT_X`|bool|`n`|2F 横スクロール反転|
 |`CONFIG_INPUT_IQS9151_SCROLL_INVERT_Y`|bool|`n`|2F 縦スクロール反転（ナチュラルスクロール等）|
 
-## 4. Gesture Detection and Thresholds
+## 5. Gesture Detection and Thresholds
 
 |Symbol|Type|Default|役割|
 | - | - | - | - |
@@ -85,17 +86,7 @@ DYA Studio / 専用 Web UI を導入しない ZMK 環境でも静的に設定で
 |`CONFIG_INPUT_IQS9151_3F_TAPDRAG_LOCK_TIMEOUT_MS`|int|`0`|3F TapDrag ロック中の無操作自動解除タイムアウト（ms、`0..30000`、`0`=無効）|
 |`CONFIG_INPUT_IQS9151_3F_SWIPE_THRESHOLD`|int|`200`|3F Swipe しきい値（`0` で無効化）|
 
-### DYA Studio / IQS9151 Trackpad Studio Custom Settings マッピング（`CONFIG_INPUT_IQS9151_CUSTOM_SETTINGS=y`）
-
-`CONFIG_INPUT_IQS9151_CUSTOM_SETTINGS=y` を有効にすると、サブシステム ID `shininet__iqs9151`（外部 UI URL: `https://shininet.github.io/zmk-driver-iqs9151/`）として以下の全 52 項目が登録されます。
-
-- **Pointer / Scroll / Rotation（7 項目）**: `ptr_cursor_speed`, `ptr_scroll_speed`, `ptr_rotation_deg`, `ptr_cursor_inv_x`, `ptr_cursor_inv_y`, `ptr_scroll_inv_x`, `ptr_scroll_inv_y`
-- **Inertia（12 項目）**: `in_cursor_enable`, `in_cursor_decay`, `in_cursor_window_ms`, `in_cursor_stale_ms`, `in_cursor_min_samples`, `in_cursor_min_speed`, `in_scroll_enable`, `in_scroll_decay`, `in_scroll_window_ms`, `in_scroll_stale_ms`, `in_scroll_min_samples`, `in_scroll_min_speed`
-- **1F（8 項目）**: `1f_tap_enable`, `1f_tap_max_ms`, `1f_tap_move`, `1f_tap_drag_enable`, `1f_tap_drag_gap_ms`, `1f_drag_lock_enable`, `1f_drag_lock_ms`, `1f_drag_lock_timeout_ms`
-- **2F（16 項目）**: `2f_tap_enable`, `2f_tap_max_ms`, `2f_tap_move`, `2f_tap_drag_enable`, `2f_tap_drag_gap_ms`, `2f_drag_lock_enable`, `2f_drag_lock_ms`, `2f_drag_lock_timeout_ms`, `2f_scroll_v_enable`, `2f_scroll_h_enable`, `2f_scroll_start_move`, `2f_scroll_snap_enable`, `2f_scroll_snap_angle`, `2f_pinch_enable`, `2f_pinch_start_dist`, `2f_pinch_wheel_gain`
-- **3F（9 項目）**: `3f_tap_enable`, `3f_tap_max_ms`, `3f_tap_move`, `3f_tap_drag_enable`, `3f_tap_drag_gap_ms`, `3f_drag_lock_enable`, `3f_drag_lock_ms`, `3f_drag_lock_timeout_ms`, `3f_swipe_threshold`
-
-## 5. Inertia
+## 6. Inertia
 
 |Symbol|Type|Default|役割|
 | - | - | - | - |
@@ -112,7 +103,17 @@ DYA Studio / 専用 Web UI を導入しない ZMK 環境でも静的に設定で
 |`CONFIG_INPUT_IQS9151_SCROLL_INERTIA_MIN_SAMPLES`|int|`1`|2Fスクロール慣性に必要な直近スクロールサンプル数|
 |`CONFIG_INPUT_IQS9151_SCROLL_INERTIA_MIN_AVG_SPEED`|int|`4`|2Fスクロール慣性に必要な平均速度|
 
-## 6. Test
+## 7. DYA Studio / IQS9151 Trackpad Studio Custom Settings マッピング（任意オプション）
+
+`CONFIG_INPUT_IQS9151_CUSTOM_SETTINGS=y` を有効にすると、サブシステム ID `shininet__iqs9151`（外部 UI URL: `https://shininet.github.io/zmk-driver-iqs9151/`）として以下の全 52 項目が登録されます（上記セクション 4〜6 の全 Kconfig に対応）。
+
+- **Pointer / Scroll / Rotation（7 項目）**: `ptr_cursor_speed`, `ptr_scroll_speed`, `ptr_rotation_deg`, `ptr_cursor_inv_x`, `ptr_cursor_inv_y`, `ptr_scroll_inv_x`, `ptr_scroll_inv_y`
+- **Inertia（12 項目）**: `in_cursor_enable`, `in_cursor_decay`, `in_cursor_window_ms`, `in_cursor_stale_ms`, `in_cursor_min_samples`, `in_cursor_min_speed`, `in_scroll_enable`, `in_scroll_decay`, `in_scroll_window_ms`, `in_scroll_stale_ms`, `in_scroll_min_samples`, `in_scroll_min_speed`
+- **1F（8 項目）**: `1f_tap_enable`, `1f_tap_max_ms`, `1f_tap_move`, `1f_tap_drag_enable`, `1f_tap_drag_gap_ms`, `1f_drag_lock_enable`, `1f_drag_lock_ms`, `1f_drag_lock_timeout_ms`
+- **2F（16 項目）**: `2f_tap_enable`, `2f_tap_max_ms`, `2f_tap_move`, `2f_tap_drag_enable`, `2f_tap_drag_gap_ms`, `2f_drag_lock_enable`, `2f_drag_lock_ms`, `2f_drag_lock_timeout_ms`, `2f_scroll_v_enable`, `2f_scroll_h_enable`, `2f_scroll_start_move`, `2f_scroll_snap_enable`, `2f_scroll_snap_angle`, `2f_pinch_enable`, `2f_pinch_start_dist`, `2f_pinch_wheel_gain`
+- **3F（9 項目）**: `3f_tap_enable`, `3f_tap_max_ms`, `3f_tap_move`, `3f_tap_drag_enable`, `3f_tap_drag_gap_ms`, `3f_drag_lock_enable`, `3f_drag_lock_ms`, `3f_drag_lock_timeout_ms`, `3f_swipe_threshold`
+
+## 8. Test
 
 |Symbol|Type|Default|役割|
 | - | - | - | - |

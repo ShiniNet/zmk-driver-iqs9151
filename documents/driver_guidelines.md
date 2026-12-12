@@ -14,8 +14,8 @@
 
 ### 1.1 ZMK / Zephyr バージョン
 
-- 対象 ZMK バージョン：**ZMK 3.0**
-- 依存 Zephyr バージョン：**Zephyr 3.5.x**
+- 対象 ZMK バージョン：**ZMK v0.3.0 以上**（`cormoran/zmk` DYA Studio 拡張構成を含む）
+- 依存 Zephyr バージョン：**Zephyr 3.5.x / 4.1.x**（ドライバ本体は共通 API のみを使用し、DYA 連携は `CONFIG_INPUT_IQS9151_CUSTOM_SETTINGS` によるオプトイン分離とする）
 
 
 ## 2. 基本設計思想（最重要）
@@ -89,7 +89,7 @@
 ### 5.3 禁止事項
 
 - ZMK 内部構造体の直接操作
-- グローバル状態への直接依存
+- ZMK 内部グローバル状態への直接依存（※ ドライバ自身のランタイム設定は `include/zmk/iqs9151_config.h` の API と `k_spinlock` 経由でアクセスし、DYA Custom Settings 連携は `drivers/input/iqs9151_settings.c` へ分離する）
 - 将来の ZMK 内部仕様に依存するハック
 
 ---

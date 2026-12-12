@@ -345,6 +345,7 @@ zip_dynamic_scroll_scaler: zip_dynamic_scroll_scaler {
 ## 6. 補足
 
 - `zip_dynamic_scale` 系 Behavior は、単体では意味を持たず `dynamic-scaler` と組み合わせて使います。
+- DYA Studio / 専用 Web UI（`CONFIG_INPUT_IQS9151_CUSTOM_SETTINGS=y`）を導入している場合は、ドライバ内蔵の `ptr_cursor_speed` / `ptr_scroll_speed`（Kconfig では `CONFIG_INPUT_IQS9151_CURSOR_SPEED_PCT` / `CONFIG_INPUT_IQS9151_SCROLL_SPEED_PCT`）で速度調整できるため、`dynamic-scaler` は主に DYA 未導入環境やキーボード上のキー操作で段階的に速度を切り替えたい用途向けです。
 - `behaviors-consume` は「ボタンを直接マウスイベントとして出す」用途ではなく、「Behavior に流し直す」用途向けです。
 - `input-processors` の並び順は処理順になります。`behaviors-consume` とスケーラ系を混在させる場合は、どのイベントをどの段階で加工したいかを意識して並べてください。
 - `zip_xy_scaler` / `zip_scroll_scaler` は ZMK 標準側の processor 参照であり、このリポジトリで追加しているものではありません。

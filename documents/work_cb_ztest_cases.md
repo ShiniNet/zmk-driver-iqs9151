@@ -5,11 +5,11 @@
 
 ## 前提
 
-- 実行環境: `native_sim_64`（`native_sim` でも実行可能）
+- 実行環境: `native_sim/native/64`（Zephyr 4.1）/ `native_sim_64`（Zephyr 3.5。`native_sim` でも実行可能）
 - テストフック: `CONFIG_INPUT_IQS9151_TEST=y`
 - 観測対象:
   - 出力イベント (`KEY` / `REL`)
-  - 内部状態 (`prev_finger_count`, inertia active, hold_button)
+  - 内部状態 (`prev_finger_count`, inertia active, hold_button, drag_lock_button)
 
 ## 閾値（テスト前提）
 
@@ -33,7 +33,7 @@
   - `THREE_FINGER_*_LEAD_MAX_MS = 120`
   - `THREE_FINGER_RELEASE_PENDING_MAX_MS = 150`
 
-## ケース一覧（42件）
+## ケース一覧（54件）
 
 |No.|テスト名|主な確認点|
 | - | - | - |
@@ -79,8 +79,20 @@
 |40|`test_three_finger_swipe_right_emits_btn3_click`|3F右スワイプで BTN3 click|
 |41|`test_three_finger_swipe_continuous_touch_emits_once`|3F連続接触中のスワイプが1ショットのみ|
 |42|`test_three_finger_swipe_left_continuous_touch_emits_once`|3F左スワイプでも連続接触中は1ショットのみ|
+|43|`test_one_finger_tapdrag_lock_engages_allows_inertia_and_unlocks_on_1f_tap`|1F TapDrag ロック発動→送りドラッグ＆カーソル慣性維持→1Fタップでクリックなし解除|
+|44|`test_one_finger_tapdrag_short_drag_before_lock_threshold_releases`|1F TapDrag でロック閾値未満の短ドラッグは即 BTN0 解放|
+|45|`test_one_finger_tapdrag_lock_keeps_2f_scroll_and_unlocks_on_2f_and_3f_tap`|1F ロック中に 2F スクロール維持、2F/3F タップ（無効設定時含む）で BTN0 解除|
+|46|`test_one_finger_tapdrag_lock_auto_releases_on_inactivity_timeout`|1F ロック発動後、無操作タイムアウトで BTN0 自動解放|
+|47|`test_two_finger_scroll_snap_locks_horizontal_and_inertia_suppresses_vertical`|2F スクロール X 軸スナップ時に縦成分および慣性時の縦漏れを抑止|
+|48|`test_two_finger_scroll_snap_locks_vertical_axis`|2F スクロール Y 軸スナップ時に横成分を抑止|
+|49|`test_two_finger_scroll_snap_diagonal_free_vs_45_deg_forced_lock`|45° 斜め開始時に閾値 30° ではフリー、閾値 45° では単軸強制ロック|
+|50|`test_two_finger_scroll_snap_uses_rotated_coordinates`|`rotation_deg` 回転後の論理座標で 2F スクロール軸スナップが判定される|
+|51|`test_two_finger_tapdrag_lock_engages_across_two_to_one_allows_inertia_and_unlocks`|2F TapDrag ロックが `2->1` 通算時間で発動・慣性維持・1Fタップで解除|
+|52|`test_two_finger_tapdrag_lock_auto_releases_on_inactivity_timeout`|2F ロック発動後、無操作タイムアウトで BTN1 自動解放|
+|53|`test_three_finger_tapdrag_lock_engages_across_three_to_one_unlocks_and_times_out`|3F TapDrag ロックが `3->1` 通算時間で発動・タップ解除・無操作タイムアウト解除|
+|54|`test_two_and_three_finger_short_tapdrag_below_lock_threshold_releases`|2F/3F TapDrag でロック閾値未満の短ドラッグは即 BTN1/BTN2 解放|
 
-注: テスト総数は `42` 件です（2026-04-09 時点）。
+注: テスト総数は `54` 件です（2026-12-13 時点）。
 
 ## 補足
 
@@ -96,6 +108,11 @@
 ## 実行コマンド
 
 ```bash
+# Zephyr 4.1 環境（例: cormoran/zmk 等）
+west build -p always -b native_sim/native/64 zmk-driver-iqs9151/tests/iqs9151_work_cb -d build/iqs9151_work_cb_test
+./build/iqs9151_work_cb_test/zephyr/zephyr.exe
+
+# Zephyr 3.5 環境（ZMK v0.3.0 等）
 cd zmk
 west build -p -b native_sim_64 ../ShiniNet/zmk-driver-iqs9151/tests/iqs9151_work_cb -d ../artifacts/iqs9151_work_cb_test
 west build -d ../artifacts/iqs9151_work_cb_test -t run
