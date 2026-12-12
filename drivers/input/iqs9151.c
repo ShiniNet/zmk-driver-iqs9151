@@ -9,8 +9,11 @@
 #include <zephyr/input/input.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
+#include <zephyr/spinlock.h>
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/sys/util.h>
+
+#include <zmk/iqs9151_config.h>
 
 #include "iqs9151_init.h"
 #include "iqs9151_regs.h"
@@ -57,30 +60,129 @@ LOG_MODULE_REGISTER(iqs9151, CONFIG_INPUT_IQS9151_LOG_LEVEL);
 #define CURSOR_INERTIA_STALE_GAP_MS CONFIG_INPUT_IQS9151_CURSOR_INERTIA_STALE_GAP_MS
 #define CURSOR_INERTIA_MIN_SAMPLES CONFIG_INPUT_IQS9151_CURSOR_INERTIA_MIN_SAMPLES
 #define CURSOR_INERTIA_MIN_AVG_SPEED CONFIG_INPUT_IQS9151_CURSOR_INERTIA_MIN_AVG_SPEED
-#define ONE_FINGER_TAP_MAX_MS CONFIG_INPUT_IQS9151_1F_TAP_MAX_MS
-#define TWO_FINGER_TAP_MAX_MS CONFIG_INPUT_IQS9151_2F_TAP_MAX_MS
 #define IQS9151_TAP_REENTRY_WINDOW_MS 30
-#define ONE_FINGER_TAPDRAG_GAP_MAX_MS CONFIG_INPUT_IQS9151_1F_TAPDRAG_GAP_MAX_MS
-#define ONE_FINGER_CLICK_HOLD_MAX_MS ONE_FINGER_TAPDRAG_GAP_MAX_MS
-#define TWO_FINGER_TAPDRAG_GAP_MAX_MS CONFIG_INPUT_IQS9151_2F_TAPDRAG_GAP_MAX_MS
-#define TWO_FINGER_CLICK_HOLD_MAX_MS TWO_FINGER_TAPDRAG_GAP_MAX_MS
-#define THREE_FINGER_TAPDRAG_GAP_MAX_MS CONFIG_INPUT_IQS9151_3F_TAPDRAG_GAP_MAX_MS
-#define THREE_FINGER_CLICK_HOLD_MAX_MS THREE_FINGER_TAPDRAG_GAP_MAX_MS
 #define TWO_FINGER_RELEASE_PENDING_MAX_MS 150
 #define THREE_FINGER_RELEASE_PENDING_MAX_MS 150
 #define TWO_FINGER_ONE_LEAD_MAX_MS 120
 #define THREE_FINGER_ONE_LEAD_MAX_MS 120
 #define THREE_FINGER_TWO_LEAD_MAX_MS 120
 #define IQS9151_FINGER_HISTORY_SIZE 5
-#define THREE_FINGER_TAP_MAX_MS CONFIG_INPUT_IQS9151_3F_TAP_MAX_MS
-#define THREE_FINGER_TAP_MOVE CONFIG_INPUT_IQS9151_3F_TAP_MOVE
-#define ONE_FINGER_TAP_MOVE CONFIG_INPUT_IQS9151_1F_TAP_MOVE
-#define TWO_FINGER_TAP_MOVE CONFIG_INPUT_IQS9151_2F_TAP_MOVE
-#define TWO_FINGER_SCROLL_START_MOVE CONFIG_INPUT_IQS9151_2F_SCROLL_START_MOVE
-#define TWO_FINGER_PINCH_START_DISTANCE CONFIG_INPUT_IQS9151_2F_PINCH_START_DISTANCE
 #define TWO_FINGER_PINCH_WHEEL_DIV 12
-#define TWO_FINGER_PINCH_WHEEL_GAIN_X10 CONFIG_INPUT_IQS9151_2F_PINCH_WHEEL_GAIN_X10
 #define TWO_FINGER_PINCH_WHEEL_GAIN_DEN 10
+
+static const struct iqs9151_runtime_config iqs9151_default_rt_cfg = {
+    .cursor_speed_pct = 100,
+    .scroll_speed_pct = 100,
+    .rotation_deg = 0,
+    .cursor_invert_x = false,
+    .cursor_invert_y = false,
+    .scroll_invert_x = false,
+    .scroll_invert_y = false,
+    .cursor_inertia_enable = IS_ENABLED(CONFIG_INPUT_IQS9151_CURSOR_INERTIA_ENABLE),
+    .cursor_inertia_decay = CONFIG_INPUT_IQS9151_CURSOR_INERTIA_DECAY,
+    .cursor_inertia_recent_window_ms = CONFIG_INPUT_IQS9151_CURSOR_INERTIA_RECENT_WINDOW_MS,
+    .cursor_inertia_stale_gap_ms = CONFIG_INPUT_IQS9151_CURSOR_INERTIA_STALE_GAP_MS,
+    .cursor_inertia_min_samples = CONFIG_INPUT_IQS9151_CURSOR_INERTIA_MIN_SAMPLES,
+    .cursor_inertia_min_avg_speed = CONFIG_INPUT_IQS9151_CURSOR_INERTIA_MIN_AVG_SPEED,
+    .scroll_inertia_enable = IS_ENABLED(CONFIG_INPUT_IQS9151_SCROLL_INERTIA_ENABLE),
+    .scroll_inertia_decay = CONFIG_INPUT_IQS9151_SCROLL_INERTIA_DECAY,
+    .scroll_inertia_recent_window_ms = CONFIG_INPUT_IQS9151_SCROLL_INERTIA_RECENT_WINDOW_MS,
+    .scroll_inertia_stale_gap_ms = CONFIG_INPUT_IQS9151_SCROLL_INERTIA_STALE_GAP_MS,
+    .scroll_inertia_min_samples = CONFIG_INPUT_IQS9151_SCROLL_INERTIA_MIN_SAMPLES,
+    .scroll_inertia_min_avg_speed = CONFIG_INPUT_IQS9151_SCROLL_INERTIA_MIN_AVG_SPEED,
+    .tap_1f_enable = IS_ENABLED(CONFIG_INPUT_IQS9151_1F_TAP_ENABLE),
+    .tap_1f_max_ms = CONFIG_INPUT_IQS9151_1F_TAP_MAX_MS,
+    .tap_1f_move = CONFIG_INPUT_IQS9151_1F_TAP_MOVE,
+    .tap_drag_1f_enable = IS_ENABLED(CONFIG_INPUT_IQS9151_1F_PRESSHOLD_ENABLE),
+    .tap_drag_1f_gap_ms = CONFIG_INPUT_IQS9151_1F_TAPDRAG_GAP_MAX_MS,
+    .tap_2f_enable = IS_ENABLED(CONFIG_INPUT_IQS9151_2F_TAP_ENABLE),
+    .tap_2f_max_ms = CONFIG_INPUT_IQS9151_2F_TAP_MAX_MS,
+    .tap_2f_move = CONFIG_INPUT_IQS9151_2F_TAP_MOVE,
+    .tap_drag_2f_enable = IS_ENABLED(CONFIG_INPUT_IQS9151_2F_PRESSHOLD_ENABLE),
+    .tap_drag_2f_gap_ms = CONFIG_INPUT_IQS9151_2F_TAPDRAG_GAP_MAX_MS,
+    .scroll_v_enable = IS_ENABLED(CONFIG_INPUT_IQS9151_SCROLL_Y_ENABLE),
+    .scroll_h_enable = IS_ENABLED(CONFIG_INPUT_IQS9151_SCROLL_X_ENABLE),
+    .scroll_start_move = CONFIG_INPUT_IQS9151_2F_SCROLL_START_MOVE,
+    .pinch_enable = IS_ENABLED(CONFIG_INPUT_IQS9151_2F_PINCH_ENABLE),
+    .pinch_start_dist = CONFIG_INPUT_IQS9151_2F_PINCH_START_DISTANCE,
+    .pinch_wheel_gain_x10 = CONFIG_INPUT_IQS9151_2F_PINCH_WHEEL_GAIN_X10,
+    .tap_3f_enable = IS_ENABLED(CONFIG_INPUT_IQS9151_3F_TAP_ENABLE),
+    .tap_3f_max_ms = CONFIG_INPUT_IQS9151_3F_TAP_MAX_MS,
+    .tap_3f_move = CONFIG_INPUT_IQS9151_3F_TAP_MOVE,
+    .tap_drag_3f_enable = IS_ENABLED(CONFIG_INPUT_IQS9151_3F_PRESSHOLD_ENABLE),
+    .tap_drag_3f_gap_ms = CONFIG_INPUT_IQS9151_3F_TAPDRAG_GAP_MAX_MS,
+    .swipe_3f_threshold = CONFIG_INPUT_IQS9151_3F_SWIPE_THRESHOLD,
+};
+
+static struct iqs9151_runtime_config iqs9151_rt_cfg = {
+    .cursor_speed_pct = 100,
+    .scroll_speed_pct = 100,
+    .rotation_deg = 0,
+    .cursor_invert_x = false,
+    .cursor_invert_y = false,
+    .scroll_invert_x = false,
+    .scroll_invert_y = false,
+    .cursor_inertia_enable = IS_ENABLED(CONFIG_INPUT_IQS9151_CURSOR_INERTIA_ENABLE),
+    .cursor_inertia_decay = CONFIG_INPUT_IQS9151_CURSOR_INERTIA_DECAY,
+    .cursor_inertia_recent_window_ms = CONFIG_INPUT_IQS9151_CURSOR_INERTIA_RECENT_WINDOW_MS,
+    .cursor_inertia_stale_gap_ms = CONFIG_INPUT_IQS9151_CURSOR_INERTIA_STALE_GAP_MS,
+    .cursor_inertia_min_samples = CONFIG_INPUT_IQS9151_CURSOR_INERTIA_MIN_SAMPLES,
+    .cursor_inertia_min_avg_speed = CONFIG_INPUT_IQS9151_CURSOR_INERTIA_MIN_AVG_SPEED,
+    .scroll_inertia_enable = IS_ENABLED(CONFIG_INPUT_IQS9151_SCROLL_INERTIA_ENABLE),
+    .scroll_inertia_decay = CONFIG_INPUT_IQS9151_SCROLL_INERTIA_DECAY,
+    .scroll_inertia_recent_window_ms = CONFIG_INPUT_IQS9151_SCROLL_INERTIA_RECENT_WINDOW_MS,
+    .scroll_inertia_stale_gap_ms = CONFIG_INPUT_IQS9151_SCROLL_INERTIA_STALE_GAP_MS,
+    .scroll_inertia_min_samples = CONFIG_INPUT_IQS9151_SCROLL_INERTIA_MIN_SAMPLES,
+    .scroll_inertia_min_avg_speed = CONFIG_INPUT_IQS9151_SCROLL_INERTIA_MIN_AVG_SPEED,
+    .tap_1f_enable = IS_ENABLED(CONFIG_INPUT_IQS9151_1F_TAP_ENABLE),
+    .tap_1f_max_ms = CONFIG_INPUT_IQS9151_1F_TAP_MAX_MS,
+    .tap_1f_move = CONFIG_INPUT_IQS9151_1F_TAP_MOVE,
+    .tap_drag_1f_enable = IS_ENABLED(CONFIG_INPUT_IQS9151_1F_PRESSHOLD_ENABLE),
+    .tap_drag_1f_gap_ms = CONFIG_INPUT_IQS9151_1F_TAPDRAG_GAP_MAX_MS,
+    .tap_2f_enable = IS_ENABLED(CONFIG_INPUT_IQS9151_2F_TAP_ENABLE),
+    .tap_2f_max_ms = CONFIG_INPUT_IQS9151_2F_TAP_MAX_MS,
+    .tap_2f_move = CONFIG_INPUT_IQS9151_2F_TAP_MOVE,
+    .tap_drag_2f_enable = IS_ENABLED(CONFIG_INPUT_IQS9151_2F_PRESSHOLD_ENABLE),
+    .tap_drag_2f_gap_ms = CONFIG_INPUT_IQS9151_2F_TAPDRAG_GAP_MAX_MS,
+    .scroll_v_enable = IS_ENABLED(CONFIG_INPUT_IQS9151_SCROLL_Y_ENABLE),
+    .scroll_h_enable = IS_ENABLED(CONFIG_INPUT_IQS9151_SCROLL_X_ENABLE),
+    .scroll_start_move = CONFIG_INPUT_IQS9151_2F_SCROLL_START_MOVE,
+    .pinch_enable = IS_ENABLED(CONFIG_INPUT_IQS9151_2F_PINCH_ENABLE),
+    .pinch_start_dist = CONFIG_INPUT_IQS9151_2F_PINCH_START_DISTANCE,
+    .pinch_wheel_gain_x10 = CONFIG_INPUT_IQS9151_2F_PINCH_WHEEL_GAIN_X10,
+    .tap_3f_enable = IS_ENABLED(CONFIG_INPUT_IQS9151_3F_TAP_ENABLE),
+    .tap_3f_max_ms = CONFIG_INPUT_IQS9151_3F_TAP_MAX_MS,
+    .tap_3f_move = CONFIG_INPUT_IQS9151_3F_TAP_MOVE,
+    .tap_drag_3f_enable = IS_ENABLED(CONFIG_INPUT_IQS9151_3F_PRESSHOLD_ENABLE),
+    .tap_drag_3f_gap_ms = CONFIG_INPUT_IQS9151_3F_TAPDRAG_GAP_MAX_MS,
+    .swipe_3f_threshold = CONFIG_INPUT_IQS9151_3F_SWIPE_THRESHOLD,
+};
+
+static struct k_spinlock iqs9151_rt_cfg_lock;
+
+void iqs9151_get_runtime_config(struct iqs9151_runtime_config *out) {
+    if (out == NULL) {
+        return;
+    }
+    k_spinlock_key_t key = k_spin_lock(&iqs9151_rt_cfg_lock);
+    *out = iqs9151_rt_cfg;
+    k_spin_unlock(&iqs9151_rt_cfg_lock, key);
+}
+
+void iqs9151_set_runtime_config(const struct iqs9151_runtime_config *cfg) {
+    if (cfg == NULL) {
+        return;
+    }
+    k_spinlock_key_t key = k_spin_lock(&iqs9151_rt_cfg_lock);
+    iqs9151_rt_cfg = *cfg;
+    k_spin_unlock(&iqs9151_rt_cfg_lock, key);
+}
+
+void iqs9151_reset_runtime_config(void) {
+    k_spinlock_key_t key = k_spin_lock(&iqs9151_rt_cfg_lock);
+    iqs9151_rt_cfg = iqs9151_default_rt_cfg;
+    k_spin_unlock(&iqs9151_rt_cfg_lock, key);
+}
 
 struct iqs9151_config {
     struct i2c_dt_spec i2c;
@@ -232,6 +334,10 @@ struct iqs9151_data {
     struct iqs9151_finger_history_entry finger_history[IQS9151_FINGER_HISTORY_SIZE];
     uint8_t finger_history_head;
     uint8_t finger_history_count;
+    int32_t cursor_scale_rem_x;
+    int32_t cursor_scale_rem_y;
+    int32_t scroll_scale_rem_x;
+    int32_t scroll_scale_rem_y;
 };
 
 #ifdef CONFIG_INPUT_IQS9151_TEST
@@ -494,38 +600,181 @@ static const uint8_t iqs9151_snap_enable[] = {
     SNAPCHANNELENABLE_84, SNAPCHANNELENABLE_85, SNAPCHANNELENABLE_86,
     SNAPCHANNELENABLE_87,
 };
-static const struct iqs9151_inertia_params iqs9151_scroll_params = {
-    .interval_ms = SCROLL_INERTIA_INTERVAL_MS,
-    .max_duration_ms = SCROLL_INERTIA_MAX_DURATION_MS,
-    .decay_num = SCROLL_INERTIA_DECAY_NUM,
-    .decay_den = SCROLL_INERTIA_DECAY_DEN,
-    .fp_shift = INERTIA_FP_SHIFT,
-    .start_threshold = SCROLL_INERTIA_START_THRESHOLD,
-    .min_velocity = SCROLL_INERTIA_MIN_VELOCITY,
-    .ema_alpha = SCROLL_EMA_ALPHA,
+/* Quarter-wave sine table in Q14 (0..90 deg, 16384 = 1.0) for integer rotation. */
+static const int16_t iqs9151_sin_q14[91] = {
+    0,     286,   572,   857,   1143,  1428,  1713,  1997,  2280,  2563,
+    2845,  3126,  3406,  3686,  3964,  4240,  4516,  4790,  5063,  5334,
+    5604,  5872,  6138,  6402,  6664,  6924,  7182,  7438,  7692,  7943,
+    8192,  8438,  8682,  8923,  9162,  9397,  9630,  9860,  10087, 10311,
+    10531, 10749, 10963, 11174, 11381, 11585, 11786, 11982, 12176, 12365,
+    12551, 12733, 12911, 13085, 13255, 13421, 13583, 13741, 13894, 14044,
+    14189, 14330, 14466, 14598, 14726, 14849, 14968, 15082, 15191, 15296,
+    15396, 15491, 15582, 15668, 15749, 15826, 15897, 15964, 16026, 16083,
+    16135, 16182, 16225, 16262, 16294, 16322, 16344, 16362, 16374, 16382,
+    16384,
 };
-static const struct iqs9151_inertia_gate_params iqs9151_scroll_gate_params = {
-    .recent_window_ms = SCROLL_INERTIA_RECENT_WINDOW_MS,
-    .stale_gap_ms = SCROLL_INERTIA_STALE_GAP_MS,
-    .min_samples = SCROLL_INERTIA_MIN_SAMPLES,
-    .min_avg_speed = SCROLL_INERTIA_MIN_AVG_SPEED,
-};
-static const struct iqs9151_inertia_params iqs9151_cursor_params = {
-    .interval_ms = CURSOR_INERTIA_INTERVAL_MS,
-    .max_duration_ms = CURSOR_INERTIA_MAX_DURATION_MS,
-    .decay_num = CURSOR_INERTIA_DECAY_NUM,
-    .decay_den = CURSOR_INERTIA_DECAY_DEN,
-    .fp_shift = INERTIA_FP_SHIFT,
-    .start_threshold = CURSOR_INERTIA_START_THRESHOLD,
-    .min_velocity = CURSOR_INERTIA_MIN_VELOCITY,
-    .ema_alpha = CURSOR_EMA_ALPHA,
-};
-static const struct iqs9151_inertia_gate_params iqs9151_cursor_gate_params = {
-    .recent_window_ms = CURSOR_INERTIA_RECENT_WINDOW_MS,
-    .stale_gap_ms = CURSOR_INERTIA_STALE_GAP_MS,
-    .min_samples = CURSOR_INERTIA_MIN_SAMPLES,
-    .min_avg_speed = CURSOR_INERTIA_MIN_AVG_SPEED,
-};
+
+static void iqs9151_sincos_q14(int16_t deg, int32_t *sin_out, int32_t *cos_out) {
+    int32_t a = deg % 360;
+    if (a < 0) {
+        a += 360;
+    }
+
+    if (a <= 90) {
+        *sin_out = iqs9151_sin_q14[a];
+        *cos_out = iqs9151_sin_q14[90 - a];
+    } else if (a <= 180) {
+        *sin_out = iqs9151_sin_q14[180 - a];
+        *cos_out = -iqs9151_sin_q14[a - 90];
+    } else if (a <= 270) {
+        *sin_out = -iqs9151_sin_q14[a - 180];
+        *cos_out = -iqs9151_sin_q14[270 - a];
+    } else {
+        *sin_out = -iqs9151_sin_q14[360 - a];
+        *cos_out = iqs9151_sin_q14[a - 270];
+    }
+}
+
+static void iqs9151_transform_xy(int32_t in_x, int32_t in_y, int16_t rotation_deg,
+                                 int16_t speed_pct, bool inv_x, bool inv_y,
+                                 int32_t *rem_x, int32_t *rem_y,
+                                 int16_t *out_x, int16_t *out_y) {
+    if (rotation_deg == 0 && speed_pct == 100 && *rem_x == 0 && *rem_y == 0) {
+        int32_t x = inv_x ? -in_x : in_x;
+        int32_t y = inv_y ? -in_y : in_y;
+        *out_x = (int16_t)CLAMP(x, INT16_MIN, INT16_MAX);
+        *out_y = (int16_t)CLAMP(y, INT16_MIN, INT16_MAX);
+        return;
+    }
+
+    const int64_t denom = 16384LL * 100LL;
+    int32_t s = 0;
+    int32_t c = 16384;
+    if (rotation_deg != 0) {
+        iqs9151_sincos_q14(rotation_deg, &s, &c);
+    }
+
+    int64_t rx = ((int64_t)in_x * c - (int64_t)in_y * s) * (int64_t)speed_pct;
+    int64_t ry = ((int64_t)in_x * s + (int64_t)in_y * c) * (int64_t)speed_pct;
+
+    if (inv_x) {
+        rx = -rx;
+    }
+    if (inv_y) {
+        ry = -ry;
+    }
+
+    rx += *rem_x;
+    ry += *rem_y;
+
+    int64_t qx = rx / denom;
+    int64_t qy = ry / denom;
+    *rem_x = (int32_t)(rx - qx * denom);
+    *rem_y = (int32_t)(ry - qy * denom);
+
+    *out_x = (int16_t)CLAMP(qx, INT16_MIN, INT16_MAX);
+    *out_y = (int16_t)CLAMP(qy, INT16_MIN, INT16_MAX);
+}
+
+static void iqs9151_build_scroll_inertia_params(const struct iqs9151_runtime_config *rt,
+                                                struct iqs9151_inertia_params *params,
+                                                struct iqs9151_inertia_gate_params *gate) {
+    if (params != NULL) {
+        *params = (struct iqs9151_inertia_params){
+            .interval_ms = SCROLL_INERTIA_INTERVAL_MS,
+            .max_duration_ms = SCROLL_INERTIA_MAX_DURATION_MS,
+            .decay_num = rt->scroll_inertia_decay,
+            .decay_den = SCROLL_INERTIA_DECAY_DEN,
+            .fp_shift = INERTIA_FP_SHIFT,
+            .start_threshold = SCROLL_INERTIA_START_THRESHOLD,
+            .min_velocity = SCROLL_INERTIA_MIN_VELOCITY,
+            .ema_alpha = SCROLL_EMA_ALPHA,
+        };
+    }
+    if (gate != NULL) {
+        *gate = (struct iqs9151_inertia_gate_params){
+            .recent_window_ms = rt->scroll_inertia_recent_window_ms,
+            .stale_gap_ms = rt->scroll_inertia_stale_gap_ms,
+            .min_samples = rt->scroll_inertia_min_samples,
+            .min_avg_speed = rt->scroll_inertia_min_avg_speed,
+        };
+    }
+}
+
+static void iqs9151_build_cursor_inertia_params(const struct iqs9151_runtime_config *rt,
+                                                struct iqs9151_inertia_params *params,
+                                                struct iqs9151_inertia_gate_params *gate) {
+    if (params != NULL) {
+        *params = (struct iqs9151_inertia_params){
+            .interval_ms = CURSOR_INERTIA_INTERVAL_MS,
+            .max_duration_ms = CURSOR_INERTIA_MAX_DURATION_MS,
+            .decay_num = rt->cursor_inertia_decay,
+            .decay_den = CURSOR_INERTIA_DECAY_DEN,
+            .fp_shift = INERTIA_FP_SHIFT,
+            .start_threshold = CURSOR_INERTIA_START_THRESHOLD,
+            .min_velocity = CURSOR_INERTIA_MIN_VELOCITY,
+            .ema_alpha = CURSOR_EMA_ALPHA,
+        };
+    }
+    if (gate != NULL) {
+        *gate = (struct iqs9151_inertia_gate_params){
+            .recent_window_ms = rt->cursor_inertia_recent_window_ms,
+            .stale_gap_ms = rt->cursor_inertia_stale_gap_ms,
+            .min_samples = rt->cursor_inertia_min_samples,
+            .min_avg_speed = rt->cursor_inertia_min_avg_speed,
+        };
+    }
+}
+
+static void iqs9151_emit_cursor_rel(struct iqs9151_data *data, const struct device *dev,
+                                    int32_t dx, int32_t dy, bool emit_zero_pair) {
+    struct iqs9151_runtime_config rt;
+    iqs9151_get_runtime_config(&rt);
+
+    int16_t out_x = 0;
+    int16_t out_y = 0;
+    iqs9151_transform_xy(dx, dy, rt.rotation_deg, rt.cursor_speed_pct,
+                         rt.cursor_invert_x, rt.cursor_invert_y,
+                         &data->cursor_scale_rem_x, &data->cursor_scale_rem_y,
+                         &out_x, &out_y);
+
+    if (emit_zero_pair) {
+        iqs9151_report_rel_event(dev, INPUT_REL_X, out_x, false, K_NO_WAIT);
+        iqs9151_report_rel_event(dev, INPUT_REL_Y, out_y, true, K_NO_WAIT);
+        return;
+    }
+
+    const bool have_x = out_x != 0;
+    const bool have_y = out_y != 0;
+    if (have_x) {
+        iqs9151_report_rel_event(dev, INPUT_REL_X, out_x, !have_y, K_NO_WAIT);
+    }
+    if (have_y) {
+        iqs9151_report_rel_event(dev, INPUT_REL_Y, out_y, true, K_NO_WAIT);
+    }
+}
+
+static void iqs9151_emit_scroll_rel(struct iqs9151_data *data, const struct device *dev,
+                                    int32_t dx, int32_t dy) {
+    struct iqs9151_runtime_config rt;
+    iqs9151_get_runtime_config(&rt);
+
+    int16_t out_x = 0;
+    int16_t out_y = 0;
+    iqs9151_transform_xy(dx, dy, rt.rotation_deg, rt.scroll_speed_pct,
+                         rt.scroll_invert_x, rt.scroll_invert_y,
+                         &data->scroll_scale_rem_x, &data->scroll_scale_rem_y,
+                         &out_x, &out_y);
+
+    const bool have_x = out_x != 0;
+    const bool have_y = out_y != 0;
+    if (have_x) {
+        iqs9151_report_rel_event(dev, INPUT_REL_HWHEEL, (int16_t)(-out_x), !have_y, K_NO_WAIT);
+    }
+    if (have_y) {
+        iqs9151_report_rel_event(dev, INPUT_REL_WHEEL, out_y, true, K_NO_WAIT);
+    }
+}
 
 static int iqs9151_i2c_write(const struct iqs9151_config *cfg, uint16_t reg, const uint8_t *buf, size_t len) {
     uint8_t tx[2 + IQS9151_I2C_CHUNK_SIZE];
@@ -1036,6 +1285,8 @@ static bool iqs9151_one_finger_update(struct iqs9151_data *data,
                                       const struct iqs9151_frame *frame,
                                       const struct iqs9151_frame *prev_frame,
                                       const struct device *dev) {
+    struct iqs9151_runtime_config rt;
+    iqs9151_get_runtime_config(&rt);
     struct iqs9151_one_finger_state *state = &data->one_finger;
     const bool one_now = frame->finger_count == 1U;
     const int64_t now_ms = k_uptime_get();
@@ -1057,7 +1308,7 @@ static bool iqs9151_one_finger_update(struct iqs9151_data *data,
                 now_ms - data->one_finger_click_pending_ms;
 
             tapdrag_second_touch = (armed_elapsed_ms >= 0) &&
-                                   (armed_elapsed_ms <= ONE_FINGER_CLICK_HOLD_MAX_MS);
+                                   (armed_elapsed_ms <= rt.tap_drag_1f_gap_ms);
             if (!tapdrag_second_touch && data->hold_button == INPUT_BTN_0) {
                 iqs9151_release_hold(data, dev);
             }
@@ -1095,15 +1346,15 @@ static bool iqs9151_one_finger_update(struct iqs9151_data *data,
         }
 
         if (state->tap_candidate &&
-            (elapsed_ms > ONE_FINGER_TAP_MAX_MS ||
-             iqs9151_abs32(state->dx) > ONE_FINGER_TAP_MOVE ||
-             iqs9151_abs32(state->dy) > ONE_FINGER_TAP_MOVE)) {
+            (elapsed_ms > rt.tap_1f_max_ms ||
+             iqs9151_abs32(state->dx) > rt.tap_1f_move ||
+             iqs9151_abs32(state->dy) > rt.tap_1f_move)) {
             state->tap_candidate = false;
         }
         if (state->tapdrag_second_touch && state->hold_candidate &&
-            (elapsed_ms > ONE_FINGER_TAP_MAX_MS ||
-             iqs9151_abs32(state->dx) > ONE_FINGER_TAP_MOVE ||
-             iqs9151_abs32(state->dy) > ONE_FINGER_TAP_MOVE)) {
+            (elapsed_ms > rt.tap_1f_max_ms ||
+             iqs9151_abs32(state->dx) > rt.tap_1f_move ||
+             iqs9151_abs32(state->dy) > rt.tap_1f_move)) {
             state->hold_candidate = false;
         }
         return false;
@@ -1114,46 +1365,41 @@ static bool iqs9151_one_finger_update(struct iqs9151_data *data,
         const bool second_tap_detected =
             (frame->finger_count == 0U) &&
             state->hold_candidate &&
-            elapsed_ms <= ONE_FINGER_TAP_MAX_MS &&
-            iqs9151_abs32(state->dx) <= ONE_FINGER_TAP_MOVE &&
-            iqs9151_abs32(state->dy) <= ONE_FINGER_TAP_MOVE;
+            elapsed_ms <= rt.tap_1f_max_ms &&
+            iqs9151_abs32(state->dx) <= rt.tap_1f_move &&
+            iqs9151_abs32(state->dy) <= rt.tap_1f_move;
 
         released_from_hold = state->hold_sent;
         if (state->hold_sent) {
             iqs9151_release_hold(data, dev);
         }
-        if (second_tap_detected &&
-            IS_ENABLED(CONFIG_INPUT_IQS9151_1F_TAP_ENABLE)) {
+        if (second_tap_detected && rt.tap_1f_enable) {
             (void)iqs9151_emit_click(data, dev, INPUT_BTN_0);
         }
         iqs9151_one_finger_reset(state);
         return released_from_hold;
     }
 
-    if (frame->finger_count == 0U && state->tap_candidate) {
+    if (frame->finger_count == 0U && state->tap_candidate && rt.tap_1f_enable) {
         const int64_t elapsed_ms = now_ms - state->down_ms;
 
-        if (elapsed_ms <= ONE_FINGER_TAP_MAX_MS &&
-            iqs9151_abs32(state->dx) <= ONE_FINGER_TAP_MOVE &&
-            iqs9151_abs32(state->dy) <= ONE_FINGER_TAP_MOVE) {
+        if (elapsed_ms <= rt.tap_1f_max_ms &&
+            iqs9151_abs32(state->dx) <= rt.tap_1f_move &&
+            iqs9151_abs32(state->dy) <= rt.tap_1f_move) {
             tap_detected = true;
-            if (IS_ENABLED(CONFIG_INPUT_IQS9151_1F_PRESSHOLD_ENABLE)) {
+            if (rt.tap_drag_1f_enable) {
                 tap_emitted = iqs9151_emit_hold_press(data, dev, INPUT_BTN_0);
-            } else if (IS_ENABLED(CONFIG_INPUT_IQS9151_1F_TAP_ENABLE)) {
-                tap_emitted = iqs9151_emit_click(data, dev, INPUT_BTN_0);
             } else {
-                tap_emitted = true;
+                tap_emitted = iqs9151_emit_click(data, dev, INPUT_BTN_0);
             }
         }
     }
 
-    if (tap_detected &&
-        tap_emitted &&
-        IS_ENABLED(CONFIG_INPUT_IQS9151_1F_PRESSHOLD_ENABLE)) {
+    if (tap_detected && tap_emitted && rt.tap_drag_1f_enable) {
         data->one_finger_click_pending = true;
         data->one_finger_click_pending_ms = now_ms;
         k_work_reschedule(&data->one_finger_click_work,
-                          K_MSEC(ONE_FINGER_CLICK_HOLD_MAX_MS));
+                          K_MSEC(rt.tap_drag_1f_gap_ms));
     } else if (frame->finger_count != 0U) {
         iqs9151_clear_one_finger_click_pending(data);
         (void)k_work_cancel_delayable(&data->one_finger_click_work);
@@ -1168,6 +1414,8 @@ static void iqs9151_two_finger_update(struct iqs9151_data *data,
                                       const struct iqs9151_frame *prev_frame,
                                       const struct device *dev,
                                       struct iqs9151_two_finger_result *result) {
+    struct iqs9151_runtime_config rt;
+    iqs9151_get_runtime_config(&rt);
     struct iqs9151_two_finger_state *state = &data->two_finger;
     const bool two_now = frame->finger_count == 2U;
     const bool one_lead_tap_candidate = data->two_finger_one_lead_valid;
@@ -1195,7 +1443,7 @@ static void iqs9151_two_finger_update(struct iqs9151_data *data,
                 now_ms - data->two_finger_click_pending_ms;
 
             tapdrag_second_touch = (armed_elapsed_ms >= 0) &&
-                                   (armed_elapsed_ms <= TWO_FINGER_CLICK_HOLD_MAX_MS);
+                                   (armed_elapsed_ms <= rt.tap_drag_2f_gap_ms);
             if (!tapdrag_second_touch && data->hold_button == INPUT_BTN_1) {
                 iqs9151_release_hold(data, dev);
             }
@@ -1261,17 +1509,17 @@ static void iqs9151_two_finger_update(struct iqs9151_data *data,
         }
 
         if (state->tap_candidate &&
-            (elapsed_ms > TWO_FINGER_TAP_MAX_MS ||
-             iqs9151_abs32(state->centroid_dx) > TWO_FINGER_TAP_MOVE ||
-             iqs9151_abs32(state->centroid_dy) > TWO_FINGER_TAP_MOVE ||
-             iqs9151_abs32(state->distance_delta) > TWO_FINGER_TAP_MOVE)) {
+            (elapsed_ms > rt.tap_2f_max_ms ||
+             iqs9151_abs32(state->centroid_dx) > rt.tap_2f_move ||
+             iqs9151_abs32(state->centroid_dy) > rt.tap_2f_move ||
+             iqs9151_abs32(state->distance_delta) > rt.tap_2f_move)) {
             state->tap_candidate = false;
         }
         if (state->tapdrag_second_touch && state->hold_candidate &&
-            (elapsed_ms > TWO_FINGER_TAP_MAX_MS ||
-             iqs9151_abs32(state->centroid_dx) > TWO_FINGER_TAP_MOVE ||
-             iqs9151_abs32(state->centroid_dy) > TWO_FINGER_TAP_MOVE ||
-             iqs9151_abs32(state->distance_delta) > TWO_FINGER_TAP_MOVE)) {
+            (elapsed_ms > rt.tap_2f_max_ms ||
+             iqs9151_abs32(state->centroid_dx) > rt.tap_2f_move ||
+             iqs9151_abs32(state->centroid_dy) > rt.tap_2f_move ||
+             iqs9151_abs32(state->distance_delta) > rt.tap_2f_move)) {
             state->hold_candidate = false;
         }
         if (state->tapdrag_second_touch) {
@@ -1282,15 +1530,14 @@ static void iqs9151_two_finger_update(struct iqs9151_data *data,
             const int32_t abs_center =
                 MAX(iqs9151_abs32(state->centroid_dx), iqs9151_abs32(state->centroid_dy));
             const int32_t abs_dist = iqs9151_abs32(state->distance_delta);
-            const bool scroll_enabled = IS_ENABLED(CONFIG_INPUT_IQS9151_SCROLL_X_ENABLE) ||
-                                        IS_ENABLED(CONFIG_INPUT_IQS9151_SCROLL_Y_ENABLE);
+            const bool scroll_enabled = rt.scroll_h_enable || rt.scroll_v_enable;
 
-            if (scroll_enabled && abs_center >= TWO_FINGER_SCROLL_START_MOVE) {
+            if (scroll_enabled && abs_center >= rt.scroll_start_move) {
                 state->mode = IQS9151_2F_MODE_SCROLL;
                 result->scroll_started = true;
                 state->tap_candidate = false;
-            } else if (IS_ENABLED(CONFIG_INPUT_IQS9151_2F_PINCH_ENABLE) &&
-                       abs_dist >= TWO_FINGER_PINCH_START_DISTANCE &&
+            } else if (rt.pinch_enable &&
+                       abs_dist >= rt.pinch_start_dist &&
                        abs_dist > abs_center) {
                 state->mode = IQS9151_2F_MODE_PINCH;
                 result->pinch_started = true;
@@ -1300,10 +1547,10 @@ static void iqs9151_two_finger_update(struct iqs9151_data *data,
 
         if (state->mode == IQS9151_2F_MODE_SCROLL) {
             result->scroll_active = true;
-            if (IS_ENABLED(CONFIG_INPUT_IQS9151_SCROLL_X_ENABLE)) {
+            if (rt.scroll_h_enable) {
                 result->scroll_x = (int16_t)CLAMP(step_x, INT16_MIN, INT16_MAX);
             }
-            if (IS_ENABLED(CONFIG_INPUT_IQS9151_SCROLL_Y_ENABLE)) {
+            if (rt.scroll_v_enable) {
                 result->scroll_y = (int16_t)CLAMP(step_y, INT16_MIN, INT16_MAX);
             }
         } else if (state->mode == IQS9151_2F_MODE_PINCH) {
@@ -1311,7 +1558,7 @@ static void iqs9151_two_finger_update(struct iqs9151_data *data,
                 TWO_FINGER_PINCH_WHEEL_DIV * TWO_FINGER_PINCH_WHEEL_GAIN_DEN;
             const int32_t wheel_acc =
                 state->pinch_wheel_remainder +
-                (step_dist * TWO_FINGER_PINCH_WHEEL_GAIN_X10);
+                (step_dist * rt.pinch_wheel_gain_x10);
             const int32_t wheel = wheel_acc / wheel_div;
 
             state->pinch_wheel_remainder =
@@ -1333,10 +1580,10 @@ static void iqs9151_two_finger_update(struct iqs9151_data *data,
         const bool second_tap_detected =
             (frame->finger_count == 0U) &&
             state->hold_candidate &&
-            elapsed_ms <= TWO_FINGER_TAP_MAX_MS &&
-            iqs9151_abs32(state->centroid_dx) <= TWO_FINGER_TAP_MOVE &&
-            iqs9151_abs32(state->centroid_dy) <= TWO_FINGER_TAP_MOVE &&
-            iqs9151_abs32(state->distance_delta) <= TWO_FINGER_TAP_MOVE;
+            elapsed_ms <= rt.tap_2f_max_ms &&
+            iqs9151_abs32(state->centroid_dx) <= rt.tap_2f_move &&
+            iqs9151_abs32(state->centroid_dy) <= rt.tap_2f_move &&
+            iqs9151_abs32(state->distance_delta) <= rt.tap_2f_move;
 
         if (frame->finger_count > 0U) {
             state->hold_candidate = false;
@@ -1346,8 +1593,7 @@ static void iqs9151_two_finger_update(struct iqs9151_data *data,
         if (state->hold_sent) {
             iqs9151_release_hold(data, dev);
         }
-        if (second_tap_detected &&
-            IS_ENABLED(CONFIG_INPUT_IQS9151_2F_TAP_ENABLE)) {
+        if (second_tap_detected && rt.tap_2f_enable) {
             (void)iqs9151_emit_click(data, dev, INPUT_BTN_1);
         }
 
@@ -1372,21 +1618,19 @@ static void iqs9151_two_finger_update(struct iqs9151_data *data,
         }
 
         if (tap_detected) {
-            if (IS_ENABLED(CONFIG_INPUT_IQS9151_2F_PRESSHOLD_ENABLE)) {
+            if (rt.tap_drag_2f_enable) {
                 tap_emitted = iqs9151_emit_hold_press(data, dev, INPUT_BTN_1);
-            } else if (IS_ENABLED(CONFIG_INPUT_IQS9151_2F_TAP_ENABLE)) {
+            } else if (rt.tap_2f_enable) {
                 tap_emitted = iqs9151_emit_click(data, dev, INPUT_BTN_1);
             } else {
                 tap_emitted = true;
             }
         }
-        if (tap_detected &&
-            tap_emitted &&
-            IS_ENABLED(CONFIG_INPUT_IQS9151_2F_PRESSHOLD_ENABLE)) {
+        if (tap_detected && tap_emitted && rt.tap_drag_2f_enable) {
             data->two_finger_click_pending = true;
             data->two_finger_click_pending_ms = now_ms;
             k_work_reschedule(&data->two_finger_click_work,
-                              K_MSEC(TWO_FINGER_CLICK_HOLD_MAX_MS));
+                              K_MSEC(rt.tap_drag_2f_gap_ms));
         }
 
         iqs9151_two_finger_reset(state);
@@ -1395,44 +1639,42 @@ static void iqs9151_two_finger_update(struct iqs9151_data *data,
 
     if (!state->hold_sent &&
         state->mode == IQS9151_2F_MODE_NONE && state->tap_candidate &&
-        IS_ENABLED(CONFIG_INPUT_IQS9151_2F_TAP_ENABLE)) {
+        rt.tap_2f_enable) {
         const int64_t elapsed_ms = now_ms - state->down_ms;
 
         if (frame->finger_count == 1U &&
-            elapsed_ms <= TWO_FINGER_TAP_MAX_MS &&
-            iqs9151_abs32(state->centroid_dx) <= TWO_FINGER_TAP_MOVE &&
-            iqs9151_abs32(state->centroid_dy) <= TWO_FINGER_TAP_MOVE &&
-            iqs9151_abs32(state->distance_delta) <= TWO_FINGER_TAP_MOVE) {
+            elapsed_ms <= rt.tap_2f_max_ms &&
+            iqs9151_abs32(state->centroid_dx) <= rt.tap_2f_move &&
+            iqs9151_abs32(state->centroid_dy) <= rt.tap_2f_move &&
+            iqs9151_abs32(state->distance_delta) <= rt.tap_2f_move) {
             state->release_pending = true;
             state->release_pending_ms = now_ms;
             return;
         }
 
         if (frame->finger_count == 0U &&
-            elapsed_ms <= TWO_FINGER_TAP_MAX_MS &&
-            iqs9151_abs32(state->centroid_dx) <= TWO_FINGER_TAP_MOVE &&
-            iqs9151_abs32(state->centroid_dy) <= TWO_FINGER_TAP_MOVE &&
-            iqs9151_abs32(state->distance_delta) <= TWO_FINGER_TAP_MOVE) {
+            elapsed_ms <= rt.tap_2f_max_ms &&
+            iqs9151_abs32(state->centroid_dx) <= rt.tap_2f_move &&
+            iqs9151_abs32(state->centroid_dy) <= rt.tap_2f_move &&
+            iqs9151_abs32(state->distance_delta) <= rt.tap_2f_move) {
             tap_detected = true;
         }
     }
 
     if (tap_detected) {
-        if (IS_ENABLED(CONFIG_INPUT_IQS9151_2F_PRESSHOLD_ENABLE)) {
+        if (rt.tap_drag_2f_enable) {
             tap_emitted = iqs9151_emit_hold_press(data, dev, INPUT_BTN_1);
-        } else if (IS_ENABLED(CONFIG_INPUT_IQS9151_2F_TAP_ENABLE)) {
+        } else if (rt.tap_2f_enable) {
             tap_emitted = iqs9151_emit_click(data, dev, INPUT_BTN_1);
         } else {
             tap_emitted = true;
         }
     }
-    if (tap_detected &&
-        tap_emitted &&
-        IS_ENABLED(CONFIG_INPUT_IQS9151_2F_PRESSHOLD_ENABLE)) {
+    if (tap_detected && tap_emitted && rt.tap_drag_2f_enable) {
         data->two_finger_click_pending = true;
         data->two_finger_click_pending_ms = now_ms;
         k_work_reschedule(&data->two_finger_click_work,
-                          K_MSEC(TWO_FINGER_CLICK_HOLD_MAX_MS));
+                          K_MSEC(rt.tap_drag_2f_gap_ms));
     }
 
     iqs9151_two_finger_reset(state);
@@ -1459,6 +1701,8 @@ static bool iqs9151_three_finger_update(struct iqs9151_data *data,
                                         const struct iqs9151_frame *frame,
                                         const struct iqs9151_frame *prev_frame,
                                         const struct device *dev) {
+    struct iqs9151_runtime_config rt;
+    iqs9151_get_runtime_config(&rt);
     const bool finger1_valid = iqs9151_finger1_valid(frame);
     const bool one_lead_tap_candidate = data->three_finger_one_lead_valid;
     const bool two_lead_tap_candidate = data->three_finger_two_lead_valid;
@@ -1474,7 +1718,7 @@ static bool iqs9151_three_finger_update(struct iqs9151_data *data,
                 now_ms - data->three_finger_click_pending_ms;
 
             tapdrag_second_touch = (armed_elapsed_ms >= 0) &&
-                                   (armed_elapsed_ms <= THREE_FINGER_CLICK_HOLD_MAX_MS);
+                                   (armed_elapsed_ms <= rt.tap_drag_3f_gap_ms);
             if (!tapdrag_second_touch && data->hold_button == INPUT_BTN_2) {
                 iqs9151_release_hold(data, dev);
             }
@@ -1539,30 +1783,30 @@ static bool iqs9151_three_finger_update(struct iqs9151_data *data,
         }
 
         if (data->three_tap_candidate &&
-            (elapsed > THREE_FINGER_TAP_MAX_MS ||
-             iqs9151_abs32(data->three_dx) > THREE_FINGER_TAP_MOVE ||
-             iqs9151_abs32(data->three_dy) > THREE_FINGER_TAP_MOVE)) {
+            (elapsed > rt.tap_3f_max_ms ||
+             iqs9151_abs32(data->three_dx) > rt.tap_3f_move ||
+             iqs9151_abs32(data->three_dy) > rt.tap_3f_move)) {
             data->three_tap_candidate = false;
         }
         if (data->three_tapdrag_second_touch && data->three_hold_candidate &&
-            (elapsed > THREE_FINGER_TAP_MAX_MS ||
-             iqs9151_abs32(data->three_dx) > THREE_FINGER_TAP_MOVE ||
-             iqs9151_abs32(data->three_dy) > THREE_FINGER_TAP_MOVE)) {
+            (elapsed > rt.tap_3f_max_ms ||
+             iqs9151_abs32(data->three_dx) > rt.tap_3f_move ||
+             iqs9151_abs32(data->three_dy) > rt.tap_3f_move)) {
             data->three_hold_candidate = false;
         }
         if (data->three_tapdrag_second_touch) {
             return true;
         }
 
-        if (!data->three_swipe_sent && !data->three_hold_sent) {
-            if (iqs9151_abs32(data->three_dx) >= CONFIG_INPUT_IQS9151_3F_SWIPE_THRESHOLD &&
+        if (!data->three_swipe_sent && !data->three_hold_sent && rt.swipe_3f_threshold > 0) {
+            if (iqs9151_abs32(data->three_dx) >= rt.swipe_3f_threshold &&
                 iqs9151_abs32(data->three_dx) >= iqs9151_abs32(data->three_dy)) {
                 const uint16_t key = (data->three_dx < 0) ? INPUT_BTN_4 : INPUT_BTN_3;
                 iqs9151_report_key_event(dev, key, true, true, K_FOREVER);
                 iqs9151_report_key_event(dev, key, false, true, K_FOREVER);
                 data->three_swipe_sent = true;
                 return true;
-            } else if (iqs9151_abs32(data->three_dy) >= CONFIG_INPUT_IQS9151_3F_SWIPE_THRESHOLD &&
+            } else if (iqs9151_abs32(data->three_dy) >= rt.swipe_3f_threshold &&
                        iqs9151_abs32(data->three_dy) > iqs9151_abs32(data->three_dx)) {
                 const uint16_t key = (data->three_dy < 0) ? INPUT_BTN_5 : INPUT_BTN_6;
                 iqs9151_report_key_event(dev, key, true, true, K_FOREVER);
@@ -1579,9 +1823,9 @@ static bool iqs9151_three_finger_update(struct iqs9151_data *data,
         const bool second_tap_detected =
             (frame->finger_count == 0U) &&
             data->three_hold_candidate &&
-            elapsed <= THREE_FINGER_TAP_MAX_MS &&
-            iqs9151_abs32(data->three_dx) <= THREE_FINGER_TAP_MOVE &&
-            iqs9151_abs32(data->three_dy) <= THREE_FINGER_TAP_MOVE;
+            elapsed <= rt.tap_3f_max_ms &&
+            iqs9151_abs32(data->three_dx) <= rt.tap_3f_move &&
+            iqs9151_abs32(data->three_dy) <= rt.tap_3f_move;
 
         if (frame->finger_count > 0U) {
             data->three_hold_candidate = false;
@@ -1591,8 +1835,7 @@ static bool iqs9151_three_finger_update(struct iqs9151_data *data,
         if (data->three_hold_sent) {
             iqs9151_release_hold(data, dev);
         }
-        if (second_tap_detected &&
-            IS_ENABLED(CONFIG_INPUT_IQS9151_3F_TAP_ENABLE)) {
+        if (second_tap_detected && rt.tap_3f_enable) {
             (void)iqs9151_emit_click(data, dev, INPUT_BTN_2);
         }
 
@@ -1613,73 +1856,69 @@ static bool iqs9151_three_finger_update(struct iqs9151_data *data,
             !data->three_hold_sent && !data->three_swipe_sent &&
             data->three_tap_candidate) {
             const int64_t elapsed = now_ms - data->three_down_ms;
-            if (elapsed <= THREE_FINGER_TAP_MAX_MS &&
-                iqs9151_abs32(data->three_dx) <= THREE_FINGER_TAP_MOVE &&
-                iqs9151_abs32(data->three_dy) <= THREE_FINGER_TAP_MOVE) {
+            if (elapsed <= rt.tap_3f_max_ms &&
+                iqs9151_abs32(data->three_dx) <= rt.tap_3f_move &&
+                iqs9151_abs32(data->three_dy) <= rt.tap_3f_move) {
                 tap_detected = true;
             }
         }
 
         if (tap_detected) {
-            if (IS_ENABLED(CONFIG_INPUT_IQS9151_3F_PRESSHOLD_ENABLE)) {
+            if (rt.tap_drag_3f_enable) {
                 tap_emitted = iqs9151_emit_hold_press(data, dev, INPUT_BTN_2);
-            } else if (IS_ENABLED(CONFIG_INPUT_IQS9151_3F_TAP_ENABLE)) {
+            } else if (rt.tap_3f_enable) {
                 tap_emitted = iqs9151_emit_click(data, dev, INPUT_BTN_2);
             } else {
                 tap_emitted = true;
             }
         }
-        if (tap_detected &&
-            tap_emitted &&
-            IS_ENABLED(CONFIG_INPUT_IQS9151_3F_PRESSHOLD_ENABLE)) {
+        if (tap_detected && tap_emitted && rt.tap_drag_3f_enable) {
             data->three_finger_click_pending = true;
             data->three_finger_click_pending_ms = now_ms;
             k_work_reschedule(&data->three_finger_click_work,
-                              K_MSEC(THREE_FINGER_CLICK_HOLD_MAX_MS));
+                              K_MSEC(rt.tap_drag_3f_gap_ms));
         }
 
         iqs9151_three_finger_reset(data);
         return true;
     }
 
-    if (IS_ENABLED(CONFIG_INPUT_IQS9151_3F_TAP_ENABLE) &&
+    if (rt.tap_3f_enable &&
         !data->three_hold_sent && !data->three_swipe_sent &&
         data->three_tap_candidate) {
         const int64_t elapsed = now_ms - data->three_down_ms;
 
         if (frame->finger_count > 0U && frame->finger_count < 3U &&
-            elapsed <= THREE_FINGER_TAP_MAX_MS &&
-            iqs9151_abs32(data->three_dx) <= THREE_FINGER_TAP_MOVE &&
-            iqs9151_abs32(data->three_dy) <= THREE_FINGER_TAP_MOVE) {
+            elapsed <= rt.tap_3f_max_ms &&
+            iqs9151_abs32(data->three_dx) <= rt.tap_3f_move &&
+            iqs9151_abs32(data->three_dy) <= rt.tap_3f_move) {
             data->three_release_pending = true;
             data->three_release_pending_ms = now_ms;
             return true;
         }
 
         if (frame->finger_count == 0U &&
-            elapsed <= THREE_FINGER_TAP_MAX_MS &&
-            iqs9151_abs32(data->three_dx) <= THREE_FINGER_TAP_MOVE &&
-            iqs9151_abs32(data->three_dy) <= THREE_FINGER_TAP_MOVE) {
+            elapsed <= rt.tap_3f_max_ms &&
+            iqs9151_abs32(data->three_dx) <= rt.tap_3f_move &&
+            iqs9151_abs32(data->three_dy) <= rt.tap_3f_move) {
             tap_detected = true;
         }
     }
 
     if (tap_detected) {
-        if (IS_ENABLED(CONFIG_INPUT_IQS9151_3F_PRESSHOLD_ENABLE)) {
+        if (rt.tap_drag_3f_enable) {
             tap_emitted = iqs9151_emit_hold_press(data, dev, INPUT_BTN_2);
-        } else if (IS_ENABLED(CONFIG_INPUT_IQS9151_3F_TAP_ENABLE)) {
+        } else if (rt.tap_3f_enable) {
             tap_emitted = iqs9151_emit_click(data, dev, INPUT_BTN_2);
         } else {
             tap_emitted = true;
         }
     }
-    if (tap_detected &&
-        tap_emitted &&
-        IS_ENABLED(CONFIG_INPUT_IQS9151_3F_PRESSHOLD_ENABLE)) {
+    if (tap_detected && tap_emitted && rt.tap_drag_3f_enable) {
         data->three_finger_click_pending = true;
         data->three_finger_click_pending_ms = now_ms;
         k_work_reschedule(&data->three_finger_click_work,
-                          K_MSEC(THREE_FINGER_CLICK_HOLD_MAX_MS));
+                          K_MSEC(rt.tap_drag_3f_gap_ms));
     }
 
     iqs9151_three_finger_reset(data);
@@ -1791,11 +2030,20 @@ static void iqs9151_inertia_scroll_work_cb(struct k_work *work) {
     struct iqs9151_data *data =
         CONTAINER_OF(dwork, struct iqs9151_data, inertia_scroll_work);
     const struct device *dev = data->dev;
+    struct iqs9151_runtime_config rt;
+    struct iqs9151_inertia_params scroll_params;
     int32_t out_x;
     int32_t out_y;
 
+    iqs9151_get_runtime_config(&rt);
+    if (!rt.scroll_inertia_enable) {
+        iqs9151_inertia_state_reset(&data->inertia_scroll);
+        return;
+    }
+    iqs9151_build_scroll_inertia_params(&rt, &scroll_params, NULL);
+
     const bool active =
-        iqs9151_inertia_step(&data->inertia_scroll, &iqs9151_scroll_params, &out_x, &out_y);
+        iqs9151_inertia_step(&data->inertia_scroll, &scroll_params, &out_x, &out_y);
 
     if (out_x > INT16_MAX) {
         out_x = INT16_MAX;
@@ -1808,18 +2056,11 @@ static void iqs9151_inertia_scroll_work_cb(struct k_work *work) {
         out_y = INT16_MIN;
     }
 
-    const bool have_x = out_x != 0;
-    const bool have_y = out_y != 0;
-    if (have_x) {
-        iqs9151_report_rel_event(dev, INPUT_REL_HWHEEL, (int16_t)(-out_x), !have_y, K_NO_WAIT);
-    }
-    if (have_y) {
-        iqs9151_report_rel_event(dev, INPUT_REL_WHEEL, (int16_t)out_y, true, K_NO_WAIT);
-    }
+    iqs9151_emit_scroll_rel(data, dev, out_x, out_y);
 
     if (active) {
         k_work_schedule(&data->inertia_scroll_work,
-                        K_MSEC(iqs9151_scroll_params.interval_ms));
+                        K_MSEC(scroll_params.interval_ms));
     }
 }
 
@@ -1848,11 +2089,20 @@ static void iqs9151_inertia_cursor_work_cb(struct k_work *work) {
     struct iqs9151_data *data =
         CONTAINER_OF(dwork, struct iqs9151_data, inertia_cursor_work);
     const struct device *dev = data->dev;
+    struct iqs9151_runtime_config rt;
+    struct iqs9151_inertia_params cursor_params;
     int32_t out_x;
     int32_t out_y;
 
+    iqs9151_get_runtime_config(&rt);
+    if (!rt.cursor_inertia_enable) {
+        iqs9151_inertia_state_reset(&data->inertia_cursor);
+        return;
+    }
+    iqs9151_build_cursor_inertia_params(&rt, &cursor_params, NULL);
+
     const bool active =
-        iqs9151_inertia_step(&data->inertia_cursor, &iqs9151_cursor_params, &out_x, &out_y);
+        iqs9151_inertia_step(&data->inertia_cursor, &cursor_params, &out_x, &out_y);
 
     if (out_x > INT16_MAX) {
         out_x = INT16_MAX;
@@ -1865,18 +2115,11 @@ static void iqs9151_inertia_cursor_work_cb(struct k_work *work) {
         out_y = INT16_MIN;
     }
 
-    const bool have_x = out_x != 0;
-    const bool have_y = out_y != 0;
-    if (have_x) {
-        iqs9151_report_rel_event(dev, INPUT_REL_X, (int16_t)out_x, !have_y, K_NO_WAIT);
-    }
-    if (have_y) {
-        iqs9151_report_rel_event(dev, INPUT_REL_Y, (int16_t)out_y, true, K_NO_WAIT);
-    }
+    iqs9151_emit_cursor_rel(data, dev, out_x, out_y, false);
 
     if (active) {
         k_work_schedule(&data->inertia_cursor_work,
-                        K_MSEC(iqs9151_cursor_params.interval_ms));
+                        K_MSEC(cursor_params.interval_ms));
     }
 }
 
@@ -1964,6 +2207,8 @@ static bool iqs9151_update_gesture_sessions(struct iqs9151_data *data,
                                             const struct iqs9151_frame *frame,
                                             const struct iqs9151_frame *prev_frame,
                                             struct iqs9151_two_finger_result *two_result) {
+    struct iqs9151_runtime_config rt;
+    iqs9151_get_runtime_config(&rt);
     const struct device *dev = data->dev;
     bool released_from_hold = false;
 
@@ -1989,7 +2234,7 @@ static bool iqs9151_update_gesture_sessions(struct iqs9151_data *data,
         const int64_t armed_elapsed_ms =
             k_uptime_get() - data->three_finger_click_pending_ms;
 
-        if (armed_elapsed_ms > THREE_FINGER_CLICK_HOLD_MAX_MS) {
+        if (armed_elapsed_ms > rt.tap_drag_3f_gap_ms) {
             if (data->hold_button == INPUT_BTN_2) {
                 iqs9151_release_hold(data, dev);
                 released_from_hold = true;
@@ -2008,8 +2253,8 @@ static bool iqs9151_update_gesture_sessions(struct iqs9151_data *data,
             !data->one_finger.hold_sent &&
             data->one_finger.tap_candidate &&
             elapsed_ms <= THREE_FINGER_ONE_LEAD_MAX_MS &&
-            iqs9151_abs32(data->one_finger.dx) <= ONE_FINGER_TAP_MOVE &&
-            iqs9151_abs32(data->one_finger.dy) <= ONE_FINGER_TAP_MOVE;
+            iqs9151_abs32(data->one_finger.dx) <= rt.tap_1f_move &&
+            iqs9151_abs32(data->one_finger.dy) <= rt.tap_1f_move;
         if (data->one_finger.hold_sent) {
             iqs9151_release_hold(data, dev);
             released_from_hold = true;
@@ -2027,9 +2272,9 @@ static bool iqs9151_update_gesture_sessions(struct iqs9151_data *data,
             data->two_finger.mode == IQS9151_2F_MODE_NONE &&
             data->two_finger.tap_candidate &&
             elapsed_ms <= THREE_FINGER_TWO_LEAD_MAX_MS &&
-            iqs9151_abs32(data->two_finger.centroid_dx) <= TWO_FINGER_TAP_MOVE &&
-            iqs9151_abs32(data->two_finger.centroid_dy) <= TWO_FINGER_TAP_MOVE &&
-            iqs9151_abs32(data->two_finger.distance_delta) <= TWO_FINGER_TAP_MOVE;
+            iqs9151_abs32(data->two_finger.centroid_dx) <= rt.tap_2f_move &&
+            iqs9151_abs32(data->two_finger.centroid_dy) <= rt.tap_2f_move &&
+            iqs9151_abs32(data->two_finger.distance_delta) <= rt.tap_2f_move;
 
         if (data->two_finger.mode == IQS9151_2F_MODE_SCROLL) {
             two_result->scroll_ended = true;
@@ -2054,8 +2299,8 @@ static bool iqs9151_update_gesture_sessions(struct iqs9151_data *data,
             !data->one_finger.hold_sent &&
             data->one_finger.tap_candidate &&
             elapsed_ms <= TWO_FINGER_ONE_LEAD_MAX_MS &&
-            iqs9151_abs32(data->one_finger.dx) <= ONE_FINGER_TAP_MOVE &&
-            iqs9151_abs32(data->one_finger.dy) <= ONE_FINGER_TAP_MOVE;
+            iqs9151_abs32(data->one_finger.dx) <= rt.tap_1f_move &&
+            iqs9151_abs32(data->one_finger.dy) <= rt.tap_1f_move;
         if (data->one_finger.hold_sent) {
             iqs9151_release_hold(data, dev);
             released_from_hold = true;
@@ -2106,12 +2351,21 @@ static void iqs9151_update_inertia_ema(struct iqs9151_data *data,
                                        bool released_from_hold,
                                        bool cursor_moving,
                                        bool suppress_cursor_tail) {
+    struct iqs9151_runtime_config rt;
+    struct iqs9151_inertia_params scroll_params;
+    struct iqs9151_inertia_gate_params scroll_gate_params;
+    struct iqs9151_inertia_params cursor_params;
+    struct iqs9151_inertia_gate_params cursor_gate_params;
     const bool finger1_started =
         (prev_frame->finger_count == 0U) && (frame->finger_count == 1U);
     const bool cursor_released =
         (prev_frame->finger_count == 1U) && (frame->finger_count == 0U);
     int32_t seed_vx_fp;
     int32_t seed_vy_fp;
+
+    iqs9151_get_runtime_config(&rt);
+    iqs9151_build_scroll_inertia_params(&rt, &scroll_params, &scroll_gate_params);
+    iqs9151_build_cursor_inertia_params(&rt, &cursor_params, &cursor_gate_params);
 
     /* Cancel Inertial */
     if (two_result->scroll_started || frame->finger_count == 2U || finger1_started) {
@@ -2121,7 +2375,7 @@ static void iqs9151_update_inertia_ema(struct iqs9151_data *data,
     if (two_result->scroll_active) {
         iqs9151_ema_update(&data->scroll_ema_x_fp, &data->scroll_ema_y_fp,
                            two_result->scroll_x, two_result->scroll_y,
-                           iqs9151_scroll_params.ema_alpha);
+                           scroll_params.ema_alpha);
         iqs9151_motion_history_push(&data->scroll_motion_history, two_result->scroll_x,
                                     two_result->scroll_y, now_ms);
     }
@@ -2138,7 +2392,7 @@ static void iqs9151_update_inertia_ema(struct iqs9151_data *data,
         if (frame->finger_count == 1U && cursor_moving) {
             iqs9151_inertia_cancel(&data->inertia_cursor, &data->inertia_cursor_work);
             iqs9151_ema_update(&data->cursor_ema_x_fp, &data->cursor_ema_y_fp,
-                               frame->rel_x, frame->rel_y, iqs9151_cursor_params.ema_alpha);
+                               frame->rel_x, frame->rel_y, cursor_params.ema_alpha);
             iqs9151_motion_history_push(&data->cursor_motion_history, frame->rel_x,
                                         frame->rel_y, now_ms);
         }
@@ -2146,13 +2400,13 @@ static void iqs9151_update_inertia_ema(struct iqs9151_data *data,
 
     /* Inertial Cursolling */
     if (cursor_released && !released_from_hold && !suppress_cursor_tail) {
-        if (IS_ENABLED(CONFIG_INPUT_IQS9151_CURSOR_INERTIA_ENABLE) &&
+        if (rt.cursor_inertia_enable &&
             iqs9151_inertia_seed_from_history(&data->cursor_motion_history,
-                                              &iqs9151_cursor_params,
-                                              &iqs9151_cursor_gate_params, now_ms,
+                                              &cursor_params,
+                                              &cursor_gate_params, now_ms,
                                               &seed_vx_fp, &seed_vy_fp)) {
             iqs9151_inertia_start(&data->inertia_cursor, &data->inertia_cursor_work,
-                                  &iqs9151_cursor_params, seed_vx_fp, seed_vy_fp);
+                                  &cursor_params, seed_vx_fp, seed_vy_fp);
         }
         iqs9151_ema_reset(&data->cursor_ema_x_fp, &data->cursor_ema_y_fp);
         iqs9151_motion_history_reset(&data->cursor_motion_history);
@@ -2160,13 +2414,13 @@ static void iqs9151_update_inertia_ema(struct iqs9151_data *data,
 
     /* Inertial Scrolling */
     if (two_result->scroll_ended) {
-        if (IS_ENABLED(CONFIG_INPUT_IQS9151_SCROLL_INERTIA_ENABLE) &&
+        if (rt.scroll_inertia_enable &&
             iqs9151_inertia_seed_from_history(&data->scroll_motion_history,
-                                              &iqs9151_scroll_params,
-                                              &iqs9151_scroll_gate_params, now_ms,
+                                              &scroll_params,
+                                              &scroll_gate_params, now_ms,
                                               &seed_vx_fp, &seed_vy_fp)) {
             iqs9151_inertia_start(&data->inertia_scroll, &data->inertia_scroll_work,
-                                  &iqs9151_scroll_params, seed_vx_fp, seed_vy_fp);
+                                  &scroll_params, seed_vx_fp, seed_vy_fp);
         }
         iqs9151_ema_reset(&data->scroll_ema_x_fp, &data->scroll_ema_y_fp);
         iqs9151_motion_history_reset(&data->scroll_motion_history);
@@ -2178,7 +2432,8 @@ static void iqs9151_update_inertia_ema(struct iqs9151_data *data,
     }
 }
 
-static void iqs9151_report_frame_events(const struct device *dev,
+static void iqs9151_report_frame_events(struct iqs9151_data *data,
+                                        const struct device *dev,
                                         const struct iqs9151_frame *frame,
                                         const struct iqs9151_two_finger_result *two_result,
                                         bool cursor_moving,
@@ -2195,18 +2450,9 @@ static void iqs9151_report_frame_events(const struct device *dev,
             iqs9151_report_rel_event(dev, INPUT_REL_WHEEL, two_result->pinch_wheel, true, K_NO_WAIT);
         }
     } else if (two_result->scroll_active) {
-        const bool have_x = two_result->scroll_x != 0;
-        const bool have_y = two_result->scroll_y != 0;
-        if (have_x) {
-            iqs9151_report_rel_event(dev, INPUT_REL_HWHEEL, (int16_t)(-two_result->scroll_x),
-                                     !have_y, K_NO_WAIT);
-        }
-        if (have_y) {
-            iqs9151_report_rel_event(dev, INPUT_REL_WHEEL, two_result->scroll_y, true, K_NO_WAIT);
-        }
+        iqs9151_emit_scroll_rel(data, dev, two_result->scroll_x, two_result->scroll_y);
     } else if (frame->finger_count == 1U && cursor_moving && !suppress_cursor_tail) {
-        iqs9151_report_rel_event(dev, INPUT_REL_X, frame->rel_x, false, K_NO_WAIT);
-        iqs9151_report_rel_event(dev, INPUT_REL_Y, frame->rel_y, true, K_NO_WAIT);
+        iqs9151_emit_cursor_rel(data, dev, frame->rel_x, frame->rel_y, true);
     }
 }
 
@@ -2247,7 +2493,7 @@ static void iqs9151_process_frame(struct iqs9151_data *data,
         iqs9151_motion_history_reset(&data->cursor_motion_history);
     }
 
-    iqs9151_report_frame_events(dev, frame, &two_result, cursor_moving,
+    iqs9151_report_frame_events(data, dev, frame, &two_result, cursor_moving,
                                 suppress_cursor_tail);
 
     LOG_DBG("rel x=%d y=%d info=0x%04x tp=0x%04x finger=%d f1x=%u f1y=%u f2x=%u f2y=%u",

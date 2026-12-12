@@ -30,8 +30,7 @@ choice INPUT_IQS9151_ROTATE
     prompt "IQS9151 rotate"
     default INPUT_IQS9151_ROTATE_0
     help
-      Rotate the trackpad coordinate system (0/90/180/270).
-      Currently not applied by the driver.
+      Rotate the trackpad coordinate system (0/90/180/270) at driver level.
 
 config INPUT_IQS9151_ROTATE_0
     bool "0"
@@ -54,7 +53,6 @@ config INPUT_IQS9151_RESOLUTION_X
       X Resolution (0x11E6).
       Limited to 0-4095 to match the practical 12-bit trackpad
       coordinate scale used by the device configuration.
-      Currently not applied by the driver.
 
 config INPUT_IQS9151_RESOLUTION_Y
     int "IQS9151 Y resolution"
@@ -64,7 +62,6 @@ config INPUT_IQS9151_RESOLUTION_Y
       Y Resolution (0x11E8).
       Limited to 0-4095 to match the practical 12-bit trackpad
       coordinate scale used by the device configuration.
-      Currently not applied by the driver.
 
 config INPUT_IQS9151_ATI_TARGETCOUNT
     int "IQS9151 ATI target count"
@@ -73,7 +70,6 @@ config INPUT_IQS9151_ATI_TARGETCOUNT
     help
       Trackpad ATI Target (0x119A).
       Limited to 0-1000 to avoid unstable behavior.
-      Currently not applied by the driver.
 
 config INPUT_IQS9151_DYNAMIC_FILTER_BOTTOM_SPEED
     int "IQS9151 dynamic filter bottom speed"
@@ -83,7 +79,6 @@ config INPUT_IQS9151_DYNAMIC_FILTER_BOTTOM_SPEED
       XY Dynamic Filter Bottom Speed (0x11EA).
       Limited to 0-2047 to stay within the documented trackpad count
       upper-limit scale.
-      Currently not applied by the driver.
 
 config INPUT_IQS9151_DYNAMIC_FILTER_TOP_SPEED
     int "IQS9151 dynamic filter top speed"
@@ -93,7 +88,6 @@ config INPUT_IQS9151_DYNAMIC_FILTER_TOP_SPEED
       XY Dynamic Filter Top Speed (0x11EC).
       Limited to 0-2047 to stay within the documented trackpad count
       upper-limit scale.
-      Currently not applied by the driver.
 
 config INPUT_IQS9151_DYNAMIC_FILTER_BOTTOM_BETA
     int "IQS9151 dynamic filter bottom beta"
@@ -101,7 +95,6 @@ config INPUT_IQS9151_DYNAMIC_FILTER_BOTTOM_BETA
     default 20
     help
       XY Dynamic Filter Bottom Beta (0x11EE).
-      Currently not applied by the driver.
 
 config INPUT_IQS9151_1F_TAP_ENABLE
     bool "IQS9151 single-finger tap enable"
@@ -347,6 +340,15 @@ config INPUT_IQS9151_3F_SWIPE_THRESHOLD
     default 200
     help
       Three-finger swipe threshold (driver-side).
+
+config INPUT_IQS9151_CUSTOM_SETTINGS
+    bool "Expose IQS9151 gesture settings via ZMK Custom Settings (DYA Studio)"
+    depends on ZMK_CUSTOM_SETTINGS
+    default n
+    help
+      Register IQS9151 gesture and tap parameters in zmk-feature-custom-settings
+      under the "shininet__iqs9151" subsystem so they can be edited at runtime
+      and persisted via DYA Studio (including split peripheral relay).
 
 config INPUT_IQS9151_TEST
     bool "IQS9151 test hooks"

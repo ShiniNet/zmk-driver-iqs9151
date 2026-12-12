@@ -1,0 +1,708 @@
+import { useMemo, useRef, useState } from "react";
+import { connect as serial_connect } from "@zmkfirmware/zmk-studio-ts-client/transport/serial";
+import { connect as gatt_connect } from "@zmkfirmware/zmk-studio-ts-client/transport/gatt";
+import { ZMKConnection } from "@cormoran/zmk-studio-react-hook";
+import {
+  IQS9151_SETTINGS_SCHEMA,
+  type Lang,
+  type SettingSchemaItem,
+  type SettingSection,
+} from "./settingsSchema";
+import {
+  SOURCE_ALL,
+  SOURCE_CENTRAL,
+  useIqs9151Settings,
+} from "./useIqs9151Settings";
+import { TestPad } from "./components/TestPad";
+import "./App.css";
+
+type ActiveTab = "pointer" | "inertia" | "gestures" | "testpad";
+
+function detectInitialLang(): Lang {
+  if (typeof navigator !== "undefined" && navigator.language.toLowerCase().startsWith("ja")) {
+    return "ja";
+  }
+  return "en";
+}
+
+function sourceDisplayName(source: number, lang: Lang): string {
+  if (source === SOURCE_ALL) {
+    return lang === "ja" ? "左右連動 (Both)" : "Both Sides (Sync)";
+  }
+  if (source === SOURCE_CENTRAL) {
+    return lang === "ja" ? "右手 / Central" : "Right / Central";
+  }
+  return lang === "ja" ? `左手 / Peripheral ${source}` : `Left / Peripheral ${source}`;
+}
+
+function RotationCompass({ deg }: { deg: number }) {
+  return (
+    <div className="compass-wrap" aria-hidden="true">
+      <svg viewBox="0 0 84 84" className="compass-svg">
+        <circle cx="42" cy="42" r="36" className="compass-ring" />
+        <line x1="42" y1="10" x2="42" y2="74" className="compass-axis" />
+        <line x1="10" y1="42" x2="74" y2="42" className="compass-axis" />
+        <g transform={`rotate(${deg} 42 42)`}>
+          <line x1="42" y1="42" x2="42" y2="14" className="compass-needle" />
+          <polygon points="42,9 37,19 47,19" className="compass-arrow" />
+        </g>
+        <circle cx="42" cy="42" r="3.5" className="compass-hub" />
+      </svg>
+      <span className="compass-deg">{deg}°</span>
+    </div>
+  );
+}
+
+interface SettingControlRowProps {
+  item: SettingSchemaItem;
+  lang: Lang;
+  value: boolean | number;
+  defaultValue: boolean | number;
+  hasUnsaved: boolean;
+  sidesDiffer: boolean;
+  disabled: boolean;
+  onChange: (val: boolean | number, immediate?: boolean) => void;
+}
+
+function SettingControlRow({
+  item,
+  lang,
+  value,
+  defaultValue,
+  hasUnsaved,
+  sidesDiffer,
+  disabled,
+  onChange,
+}: SettingControlRowProps) {
+  const isModifiedFromDefault = value !== defaultValue;
+
+  return (
+    <div className={`setting-row ${disabled ? "is-disabled" : ""}`}>
+      <div className="setting-info">
+        <div className="setting-title-line">
+          <span className="setting-label">{item.label[lang]}</span>
+          {hasUnsaved && (
+            <span className="badge badge-unsaved">
+              {lang === "ja" ? "未保存 (RAM)" : "Unsaved"}
+            </span>
+          )}
+          {sidesDiffer && (
+            <span className="badge badge-diff">
+              {lang === "ja" ? "左右差あり" : "Sides differ"}
+            </span>
+          )}
+          {isModifiedFromDefault && (
+            <button
+              type="button"
+              className="btn-reset-single"
+              disabled={disabled}
+              onClick={() => onChange(defaultValue, true)}
+              title={lang === "ja" ? "初期値へ戻す" : "Restore default"}
+            >
+              {lang === "ja" ? `初期値: ${String(defaultValue)}` : `Default: ${String(defaultValue)}`}
+            </button>
+          )}
+        </div>
+        <p className="setting-desc">{item.description[lang]}</p>
+        <code className="setting-key">{item.key}</code>
+      </div>
+
+      <div className="setting-control">
+        {item.type === "bool" ? (
+          <label className="toggle-switch">
+            <input
+              type="checkbox"
+              checked={Boolean(value)}
+              disabled={disabled}
+              onChange={(e) => onChange(e.target.checked, true)}
+            />
+            <span className="toggle-track" />
+          </label>
+        ) : (
+          <div className="range-control">
+            <input
+              type="range"
+              min={item.min ?? 0}
+              max={item.max ?? 1000}
+              step={item.step ?? 1}
+              value={Number(value)}
+              disabled={disabled}
+              onChange={(e) => onChange(Number(e.target.value), false)}
+            />
+            <div className="number-unit">
+              <input
+                type="number"
+                min={item.min}
+                max={item.max}
+                step={item.step ?? 1}
+                value={Number(value)}
+                disabled={disabled}
+                onChange={(e) => {
+                  const n = Number(e.target.value);
+                  if (!Number.isNaN(n)) {
+                    const clamped = Math.min(
+                      item.max ?? n,
+                      Math.max(item.min ?? n, Math.round(n)),
+                    );
+                    onChange(clamped, false);
+                  }
+                }}
+              />
+              {item.unit && <span className="unit">{item.unit}</span>}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+interface StudioWorkspaceProps {
+  demoMode: boolean;
+  lang: Lang;
+  deviceName?: string;
+  onDisconnect: () => void;
+}
+
+function StudioWorkspace({ demoMode, lang, deviceName, onDisconnect }: StudioWorkspaceProps) {
+  const {
+    isSupported,
+    isLoading,
+    isMutating,
+    error,
+    statusMessage,
+    sources,
+    valuesBySource,
+    pendingCount,
+    hasUnsavedForSource,
+    loadSettings,
+    updateSetting,
+    saveAll,
+    discardAll,
+    resetAll,
+    exportJson,
+    importJson,
+  } = useIqs9151Settings(demoMode);
+
+  const [activeTab, setActiveTab] = useState<ActiveTab>("pointer");
+  const [selectedSource, setSelectedSource] = useState<number>(SOURCE_CENTRAL);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const hasMultipleSides = sources.length > 1;
+  const effectiveTarget =
+    selectedSource === SOURCE_ALL
+      ? hasMultipleSides
+        ? SOURCE_ALL
+        : (sources[0] ?? SOURCE_CENTRAL)
+      : sources.includes(selectedSource)
+        ? selectedSource
+        : (sources[0] ?? SOURCE_CENTRAL);
+  const readSource = effectiveTarget === SOURCE_ALL ? SOURCE_CENTRAL : effectiveTarget;
+  const currentEntries = valuesBySource[readSource] ?? {};
+
+  const getValue = (item: SettingSchemaItem): boolean | number =>
+    currentEntries[item.key]?.value ?? item.defaultValue;
+
+  const getDefault = (item: SettingSchemaItem): boolean | number =>
+    currentEntries[item.key]?.defaultValue ?? item.defaultValue;
+
+  const isRowUnsaved = (key: string): boolean => {
+    if (effectiveTarget === SOURCE_ALL) {
+      return sources.some((src) => Boolean(valuesBySource[src]?.[key]?.hasUnsavedValue));
+    }
+    return Boolean(valuesBySource[effectiveTarget]?.[key]?.hasUnsavedValue);
+  };
+
+  const doesRowDifferAcrossSides = (key: string): boolean => {
+    if (effectiveTarget !== SOURCE_ALL || sources.length < 2) return false;
+    const base = valuesBySource[sources[0]]?.[key]?.value;
+    return sources.slice(1).some((src) => valuesBySource[src]?.[key]?.value !== base);
+  };
+
+  const isDependencyDisabled = (item: SettingSchemaItem): boolean => {
+    if (!item.dependsOn) return false;
+    const depSchema = IQS9151_SETTINGS_SCHEMA.find((s) => s.key === item.dependsOn);
+    if (!depSchema) return false;
+    if (isDependencyDisabled(depSchema)) return true;
+    return !Boolean(getValue(depSchema));
+  };
+
+  const sectionsMap = useMemo(() => {
+    const grouped: Record<SettingSection, SettingSchemaItem[]> = {
+      pointer: [],
+      inertia_cursor: [],
+      inertia_scroll: [],
+      gesture_1f: [],
+      gesture_2f_tap: [],
+      gesture_2f_scroll: [],
+      gesture_2f_pinch: [],
+      gesture_3f: [],
+    };
+    for (const item of IQS9151_SETTINGS_SCHEMA) {
+      grouped[item.section].push(item);
+    }
+    return grouped;
+  }, []);
+
+  const renderSectionItems = (items: SettingSchemaItem[]) =>
+    items.map((item) => (
+      <SettingControlRow
+        key={item.key}
+        item={item}
+        lang={lang}
+        value={getValue(item)}
+        defaultValue={getDefault(item)}
+        hasUnsaved={isRowUnsaved(item.key)}
+        sidesDiffer={doesRowDifferAcrossSides(item.key)}
+        disabled={isMutating || isDependencyDisabled(item)}
+        onChange={(val, immediate) => updateSetting(item.key, val, effectiveTarget, immediate)}
+      />
+    ));
+
+  const unsavedAny = hasUnsavedForSource(effectiveTarget);
+
+  const handleExport = () => {
+    const blob = new Blob([exportJson()], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `iqs9151-trackpad-settings-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleImportFile = async (file: File) => {
+    try {
+      const text = await file.text();
+      await importJson(text);
+    } catch (err) {
+      alert(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  if (!isSupported) {
+    return (
+      <section className="card error-card">
+        <h2>
+          {lang === "ja"
+            ? "IQS9151 カスタム設定サブシステムが見つかりません"
+            : "IQS9151 Custom Settings Subsystem Not Found"}
+        </h2>
+        <p className="muted">
+          {lang === "ja"
+            ? "キーボードのファームウェアで CONFIG_ZMK_CUSTOM_SETTINGS_STUDIO_RPC=y および CONFIG_INPUT_IQS9151_CUSTOM_SETTINGS=y が有効になっているか確認してください。"
+            : "Make sure CONFIG_ZMK_CUSTOM_SETTINGS_STUDIO_RPC=y and CONFIG_INPUT_IQS9151_CUSTOM_SETTINGS=y are enabled in your firmware."}
+        </p>
+        <button type="button" className="btn btn-secondary" onClick={onDisconnect}>
+          {lang === "ja" ? "切断する" : "Disconnect"}
+        </button>
+      </section>
+    );
+  }
+
+  const rotationValue = Number(
+    getValue(IQS9151_SETTINGS_SCHEMA.find((i) => i.key === "ptr_rotation_deg")!),
+  );
+
+  return (
+    <div className="workspace">
+      <section className="toolbar card">
+        <div className="toolbar-top">
+          <div className="device-pill">
+            <span className={`dot ${demoMode ? "dot-demo" : "dot-live"}`} />
+            <strong>{deviceName || (demoMode ? "LaLaPadGen2 (Demo)" : "Connected Device")}</strong>
+            {pendingCount > 0 && (
+              <span className="sync-tag">{lang === "ja" ? "送信中..." : "Syncing..."}</span>
+            )}
+          </div>
+
+          <div className="side-switcher" role="group" aria-label="Target side">
+            {hasMultipleSides && (
+              <button
+                type="button"
+                className={`side-btn ${effectiveTarget === SOURCE_ALL ? "active" : ""}`}
+                onClick={() => setSelectedSource(SOURCE_ALL)}
+              >
+                {sourceDisplayName(SOURCE_ALL, lang)}
+              </button>
+            )}
+            {sources.map((src) => (
+              <button
+                key={src}
+                type="button"
+                className={`side-btn ${effectiveTarget === src ? "active" : ""}`}
+                onClick={() => setSelectedSource(src)}
+              >
+                {sourceDisplayName(src, lang)}
+                {hasUnsavedForSource(src) && <span className="unsaved-dot" />}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="toolbar-actions">
+          <button
+            type="button"
+            className={`btn ${unsavedAny ? "btn-primary pulse" : "btn-primary"}`}
+            disabled={isLoading || isMutating}
+            onClick={() => void saveAll(effectiveTarget)}
+          >
+            {lang === "ja" ? "Flash へ保存 (Save)" : "Save to Flash"}
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            disabled={isLoading || isMutating || !unsavedAny}
+            onClick={() => void discardAll(effectiveTarget)}
+          >
+            {lang === "ja" ? "変更を破棄" : "Discard"}
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            disabled={isLoading || isMutating}
+            onClick={() => void loadSettings()}
+          >
+            {lang === "ja" ? "再読込" : "Reload"}
+          </button>
+          <button
+            type="button"
+            className="btn btn-danger"
+            disabled={isLoading || isMutating}
+            onClick={() => {
+              const targetLabel = sourceDisplayName(effectiveTarget, lang);
+              const ok = window.confirm(
+                lang === "ja"
+                  ? `${targetLabel} のトラックパッド設定をすべて初期値に戻しますか？`
+                  : `Reset all trackpad settings on ${targetLabel} to firmware defaults?`,
+              );
+              if (ok) void resetAll(effectiveTarget);
+            }}
+          >
+            {lang === "ja" ? "初期化 (Reset)" : "Reset Defaults"}
+          </button>
+          <div className="toolbar-spacer" />
+          <button type="button" className="btn btn-ghost" onClick={handleExport}>
+            {lang === "ja" ? "JSON 出力" : "Export JSON"}
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={() => fileInputRef.current?.click()}
+          >
+            {lang === "ja" ? "JSON 読込" : "Import JSON"}
+          </button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="application/json"
+            style={{ display: "none" }}
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) void handleImportFile(f);
+              e.target.value = "";
+            }}
+          />
+          <button type="button" className="btn btn-ghost" onClick={onDisconnect}>
+            {lang === "ja" ? "切断" : "Disconnect"}
+          </button>
+        </div>
+
+        <p className="ram-hint">
+          {lang === "ja"
+            ? "スライダーやスイッチを動かすと即座に RAM へ反映され実機で試せます。設定を電源オフ後も保持するには「Flash へ保存」を押してください。"
+            : "Changes apply immediately to RAM for live testing. Click Save to Flash to persist across reboots."}
+        </p>
+
+        {error && <div className="alert alert-error">{error}</div>}
+        {statusMessage && !error && <div className="alert alert-ok">{statusMessage}</div>}
+      </section>
+
+      <nav className="tab-bar" role="tablist">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "pointer"}
+          className={`tab-btn ${activeTab === "pointer" ? "active" : ""}`}
+          onClick={() => setActiveTab("pointer")}
+        >
+          {lang === "ja" ? "ポインター・回転" : "Pointer & Rotation"}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "inertia"}
+          className={`tab-btn ${activeTab === "inertia" ? "active" : ""}`}
+          onClick={() => setActiveTab("inertia")}
+        >
+          {lang === "ja" ? "慣性 (Inertia)" : "Inertia"}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "gestures"}
+          className={`tab-btn ${activeTab === "gestures" ? "active" : ""}`}
+          onClick={() => setActiveTab("gestures")}
+        >
+          {lang === "ja" ? "ジェスチャー (1F/2F/3F)" : "Gestures (1F/2F/3F)"}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "testpad"}
+          className={`tab-btn ${activeTab === "testpad" ? "active" : ""}`}
+          onClick={() => setActiveTab("testpad")}
+        >
+          {lang === "ja" ? "テストパッド" : "Test Pad"}
+        </button>
+      </nav>
+
+      {isLoading && Object.keys(valuesBySource).length === 0 ? (
+        <section className="card loading-card">
+          <p>{lang === "ja" ? "キーボードからトラックパッド設定を読み込んでいます..." : "Loading trackpad settings from keyboard..."}</p>
+        </section>
+      ) : (
+        <>
+          {activeTab === "pointer" && (
+            <section className="card">
+              <div className="pointer-hero">
+                <div>
+                  <h2>{lang === "ja" ? "カーソル・スクロール・回転設定" : "Pointer, Scroll & Orientation"}</h2>
+                  <p className="muted">
+                    {lang === "ja"
+                      ? "左右それぞれのトラックパッドの感度、傾き補正、スクロール方向を調整します。"
+                      : "Tune sensitivity, rotation angle, and axis inversion independently or together."}
+                  </p>
+                  <div className="preset-pills">
+                    {[0, 90, 180, -90, 15, -15].map((angle) => (
+                      <button
+                        key={angle}
+                        type="button"
+                        className={`pill-btn ${rotationValue === angle ? "active" : ""}`}
+                        onClick={() =>
+                          updateSetting("ptr_rotation_deg", angle, effectiveTarget, true)
+                        }
+                      >
+                        {angle > 0 ? `+${angle}°` : `${angle}°`}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <RotationCompass deg={rotationValue} />
+              </div>
+
+              <div className="settings-list">
+                {renderSectionItems(sectionsMap.pointer)}
+              </div>
+            </section>
+          )}
+
+          {activeTab === "inertia" && (
+            <div className="stack-cards">
+              <section className="card">
+                <h2>{lang === "ja" ? "1本指 カーソル慣性" : "Single-Finger Cursor Inertia"}</h2>
+                <div className="settings-list">
+                  {renderSectionItems(
+                    sectionsMap.inertia_cursor.filter((item) => !item.advanced),
+                  )}
+                </div>
+                <details className="advanced-details">
+                  <summary>
+                    {lang === "ja"
+                      ? "詳細ゲート設定（カーソル慣性・4項目）"
+                      : "Advanced Gate Tuning (Cursor Inertia — 4 items)"}
+                  </summary>
+                  <div className="settings-list">
+                    {renderSectionItems(
+                      sectionsMap.inertia_cursor.filter((item) => item.advanced),
+                    )}
+                  </div>
+                </details>
+              </section>
+
+              <section className="card">
+                <h2>{lang === "ja" ? "2本指 スクロール慣性" : "Two-Finger Scroll Inertia"}</h2>
+                <div className="settings-list">
+                  {renderSectionItems(
+                    sectionsMap.inertia_scroll.filter((item) => !item.advanced),
+                  )}
+                </div>
+                <details className="advanced-details">
+                  <summary>
+                    {lang === "ja"
+                      ? "詳細ゲート設定（スクロール慣性・4項目）"
+                      : "Advanced Gate Tuning (Scroll Inertia — 4 items)"}
+                  </summary>
+                  <div className="settings-list">
+                    {renderSectionItems(
+                      sectionsMap.inertia_scroll.filter((item) => item.advanced),
+                    )}
+                  </div>
+                </details>
+              </section>
+            </div>
+          )}
+
+          {activeTab === "gestures" && (
+            <div className="stack-cards">
+              <section className="card">
+                <h2>{lang === "ja" ? "1本指ジェスチャー（MB1: 左クリック / TapDrag）" : "1-Finger Gestures (MB1 / TapDrag)"}</h2>
+                <div className="settings-list">
+                  {renderSectionItems(sectionsMap.gesture_1f)}
+                </div>
+              </section>
+
+              <section className="card">
+                <h2>{lang === "ja" ? "2本指タップ（MB2: 右クリック / TapDrag）" : "2-Finger Tap (MB2 / TapDrag)"}</h2>
+                <div className="settings-list">
+                  {renderSectionItems(sectionsMap.gesture_2f_tap)}
+                </div>
+              </section>
+
+              <section className="card">
+                <h2>{lang === "ja" ? "2本指スクロール" : "2-Finger Scroll"}</h2>
+                <div className="settings-list">
+                  {renderSectionItems(sectionsMap.gesture_2f_scroll)}
+                </div>
+              </section>
+
+              <section className="card">
+                <h2>{lang === "ja" ? "2本指ピンチ（ZMOD + ホイール）" : "2-Finger Pinch (ZMOD + Wheel)"}</h2>
+                <div className="settings-list">
+                  {renderSectionItems(sectionsMap.gesture_2f_pinch)}
+                </div>
+              </section>
+
+              <section className="card">
+                <h2>{lang === "ja" ? "3本指ジェスチャー（MB3: 中クリック / スワイプ MB4〜7）" : "3-Finger Gestures (MB3 / Swipe MB4-7)"}</h2>
+                <div className="settings-list">
+                  {renderSectionItems(sectionsMap.gesture_3f)}
+                </div>
+              </section>
+            </div>
+          )}
+
+          {activeTab === "testpad" && <TestPad lang={lang} />}
+        </>
+      )}
+    </div>
+  );
+}
+
+export function App() {
+  const [lang, setLang] = useState<Lang>(detectInitialLang);
+  const [demoMode, setDemoMode] = useState(false);
+
+  return (
+    <div className="app-shell">
+      <header className="app-header">
+        <div className="brand">
+          <div className="brand-badge">IQS9151</div>
+          <div>
+            <h1>IQS9151 Trackpad Studio</h1>
+            <p className="brand-sub">
+              {lang === "ja"
+                ? "LaLaPadGen2 / ZMK トラックパッド専用コンフィグ Web UI"
+                : "Dedicated Trackpad Configuration Studio for LaLaPadGen2 & ZMK"}
+            </p>
+          </div>
+        </div>
+        <div className="header-controls">
+          <a
+            className="btn btn-ghost btn-sm"
+            href="https://studio.dya.cormoran.works/"
+            target="_blank"
+            rel="noreferrer"
+          >
+            DYA Studio ↗
+          </a>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => setLang((prev) => (prev === "ja" ? "en" : "ja"))}
+          >
+            {lang === "ja" ? "EN" : "日本語"}
+          </button>
+        </div>
+      </header>
+
+      <main className="app-main">
+        {demoMode ? (
+          <StudioWorkspace
+            demoMode
+            lang={lang}
+            deviceName="LaLaPadGen2 (Demo)"
+            onDisconnect={() => setDemoMode(false)}
+          />
+        ) : (
+          <ZMKConnection
+            renderDisconnected={({ connect, isLoading, error }) => (
+              <section className="connect-card card">
+                <h2>
+                  {lang === "ja" ? "キーボードへ接続" : "Connect Your Keyboard"}
+                </h2>
+                <p className="muted">
+                  {lang === "ja"
+                    ? "USB または Bluetooth（BLE）でキーボードへ接続し、左右トラックパッドの感度・回転・慣性・ジェスチャーをリアルタイムに調整できます。"
+                    : "Connect via USB or Bluetooth (BLE) to tune sensitivity, rotation, inertia, and multi-finger gestures in real time."}
+                </p>
+
+                {error && <div className="alert alert-error">{error}</div>}
+
+                <div className="connect-buttons">
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-lg"
+                    disabled={isLoading}
+                    onClick={() => void connect(serial_connect)}
+                  >
+                    {isLoading
+                      ? lang === "ja"
+                        ? "接続中..."
+                        : "Connecting..."
+                      : lang === "ja"
+                        ? "USB (Serial) で接続"
+                        : "Connect via USB"}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-lg"
+                    disabled={isLoading}
+                    onClick={() => void connect(gatt_connect)}
+                  >
+                    {lang === "ja" ? "Bluetooth (BLE) で接続" : "Connect via Bluetooth"}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-lg"
+                    disabled={isLoading}
+                    onClick={() => setDemoMode(true)}
+                  >
+                    {lang === "ja" ? "デモモードで試す" : "Try Demo Mode"}
+                  </button>
+                </div>
+
+                <div className="connect-tip">
+                  <strong>{lang === "ja" ? "ヒント:" : "Tip:"}</strong>{" "}
+                  {lang === "ja"
+                    ? "BLE 経由で接続する場合は、キーボードのシステムレイヤーにある Studio Unlock キー（MO(1)+MO(2)+N）を押してから「Bluetooth で接続」をクリックしてください。Chrome / Edge 推奨。"
+                    : "For BLE connection, press your keyboard's Studio Unlock key before clicking Connect via Bluetooth. Chrome or Edge is recommended."}
+                </div>
+              </section>
+            )}
+            renderConnected={({ disconnect, deviceName }) => (
+              <StudioWorkspace
+                demoMode={false}
+                lang={lang}
+                deviceName={deviceName}
+                onDisconnect={disconnect}
+              />
+            )}
+          />
+        )}
+      </main>
+    </div>
+  );
+}
+
+export default App;

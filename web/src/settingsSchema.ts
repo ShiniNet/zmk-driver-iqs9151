@@ -1,0 +1,628 @@
+export type Lang = "ja" | "en";
+
+export type SettingSection =
+  | "pointer"
+  | "inertia_cursor"
+  | "inertia_scroll"
+  | "gesture_1f"
+  | "gesture_2f_tap"
+  | "gesture_2f_scroll"
+  | "gesture_2f_pinch"
+  | "gesture_3f";
+
+export type SettingValueType = "bool" | "int32";
+
+export interface SettingSchemaItem {
+  key: string;
+  section: SettingSection;
+  type: SettingValueType;
+  defaultValue: boolean | number;
+  min?: number;
+  max?: number;
+  step?: number;
+  unit?: string;
+  advanced?: boolean;
+  dependsOn?: string;
+  label: { ja: string; en: string };
+  description: { ja: string; en: string };
+}
+
+export const IQS9151_SUBSYSTEM_ID = "shininet__iqs9151";
+export const CUSTOM_SETTINGS_SUBSYSTEM_ID = "cormoran_custom_settings";
+
+export const IQS9151_SETTINGS_SCHEMA: SettingSchemaItem[] = [
+  // Pointer & Scroll Transform (7)
+  {
+    key: "ptr_cursor_speed",
+    section: "pointer",
+    type: "int32",
+    defaultValue: 100,
+    min: 10,
+    max: 300,
+    step: 5,
+    unit: "%",
+    label: { ja: "カーソル感度", en: "Cursor Speed" },
+    description: {
+      ja: "1本指カーソル移動の倍率（100% が標準。Layer 1/2 の低速モードにも連動します）",
+      en: "Cursor movement speed multiplier (100% = stock speed; scales low-speed mode too).",
+    },
+  },
+  {
+    key: "ptr_scroll_speed",
+    section: "pointer",
+    type: "int32",
+    defaultValue: 100,
+    min: 10,
+    max: 300,
+    step: 5,
+    unit: "%",
+    label: { ja: "スクロール速度", en: "Scroll Speed" },
+    description: {
+      ja: "2本指スクロールの速度倍率（100% が標準）",
+      en: "Two-finger scroll speed multiplier (100% = stock speed).",
+    },
+  },
+  {
+    key: "ptr_rotation_deg",
+    section: "pointer",
+    type: "int32",
+    defaultValue: 0,
+    min: -180,
+    max: 180,
+    step: 1,
+    unit: "°",
+    label: { ja: "座標回転角度", en: "Rotation Angle" },
+    description: {
+      ja: "親指の動かしやすい角度やテンティングに合わせてカーソル・スクロール軸を回転（-180°〜180°）",
+      en: "Rotate cursor & scroll axes to match thumb angle or tenting (-180° to 180°).",
+    },
+  },
+  {
+    key: "ptr_cursor_inv_x",
+    section: "pointer",
+    type: "bool",
+    defaultValue: false,
+    label: { ja: "カーソル X 軸反転", en: "Invert Cursor X" },
+    description: {
+      ja: "左右のカーソル移動方向を反転します",
+      en: "Reverse horizontal cursor movement.",
+    },
+  },
+  {
+    key: "ptr_cursor_inv_y",
+    section: "pointer",
+    type: "bool",
+    defaultValue: false,
+    label: { ja: "カーソル Y 軸反転", en: "Invert Cursor Y" },
+    description: {
+      ja: "上下のカーソル移動方向を反転します",
+      en: "Reverse vertical cursor movement.",
+    },
+  },
+  {
+    key: "ptr_scroll_inv_y",
+    section: "pointer",
+    type: "bool",
+    defaultValue: false,
+    label: { ja: "縦スクロール反転（ナチュラル）", en: "Invert Vertical Scroll (Natural)" },
+    description: {
+      ja: "2本指の縦スクロール方向を反転します（macOS / Windows 好みに合わせて切替）",
+      en: "Reverse vertical two-finger scroll direction.",
+    },
+  },
+  {
+    key: "ptr_scroll_inv_x",
+    section: "pointer",
+    type: "bool",
+    defaultValue: false,
+    label: { ja: "横スクロール反転", en: "Invert Horizontal Scroll" },
+    description: {
+      ja: "2本指の横スクロール方向を反転します",
+      en: "Reverse horizontal two-finger scroll direction.",
+    },
+  },
+
+  // Cursor Inertia (6)
+  {
+    key: "in_cursor_enable",
+    section: "inertia_cursor",
+    type: "bool",
+    defaultValue: true,
+    label: { ja: "カーソル慣性", en: "Cursor Inertia" },
+    description: {
+      ja: "1本指を弾いて離したあとにカーソルが滑らかに減速しながら進みます",
+      en: "Continue gliding cursor smoothly after a quick single-finger flick.",
+    },
+  },
+  {
+    key: "in_cursor_decay",
+    section: "inertia_cursor",
+    type: "int32",
+    defaultValue: 950,
+    min: 0,
+    max: 1000,
+    step: 5,
+    dependsOn: "in_cursor_enable",
+    label: { ja: "カーソル慣性の伸び（減衰率）", en: "Cursor Inertia Decay" },
+    description: {
+      ja: "値が大きいほど長く滑ります（標準: 950 / 最大: 1000）",
+      en: "Higher values glide farther before stopping (default: 950).",
+    },
+  },
+  {
+    key: "in_cursor_window_ms",
+    section: "inertia_cursor",
+    type: "int32",
+    defaultValue: 60,
+    min: 1,
+    max: 500,
+    step: 5,
+    unit: "ms",
+    advanced: true,
+    dependsOn: "in_cursor_enable",
+    label: { ja: "直近速度の計測ウィンドウ", en: "Recent Window" },
+    description: {
+      ja: "指を離す直前の何 ms 分の動きから初速を計算するか",
+      en: "Time window before release used to evaluate flick velocity.",
+    },
+  },
+  {
+    key: "in_cursor_stale_ms",
+    section: "inertia_cursor",
+    type: "int32",
+    defaultValue: 35,
+    min: 1,
+    max: 500,
+    step: 5,
+    unit: "ms",
+    advanced: true,
+    dependsOn: "in_cursor_enable",
+    label: { ja: "静止許容ギャップ", en: "Stale Gap" },
+    description: {
+      ja: "最後の移動から指離れまでこの時間以上止まっていたら慣性を発動しません",
+      en: "Max idle time between last motion sample and finger release.",
+    },
+  },
+  {
+    key: "in_cursor_min_samples",
+    section: "inertia_cursor",
+    type: "int32",
+    defaultValue: 2,
+    min: 1,
+    max: 12,
+    step: 1,
+    advanced: true,
+    dependsOn: "in_cursor_enable",
+    label: { ja: "必要サンプル数", en: "Min Samples" },
+    description: {
+      ja: "慣性を開始するのに必要な直近フレーム数",
+      en: "Minimum recent motion frames required to trigger inertia.",
+    },
+  },
+  {
+    key: "in_cursor_min_speed",
+    section: "inertia_cursor",
+    type: "int32",
+    defaultValue: 10,
+    min: 1,
+    max: 500,
+    step: 1,
+    advanced: true,
+    dependsOn: "in_cursor_enable",
+    label: { ja: "発動する最小速度", en: "Min Avg Speed" },
+    description: {
+      ja: "この平均速度以上で弾いたときだけ慣性を発動します",
+      en: "Minimum average speed required to start cursor inertia.",
+    },
+  },
+
+  // Scroll Inertia (6)
+  {
+    key: "in_scroll_enable",
+    section: "inertia_scroll",
+    type: "bool",
+    defaultValue: true,
+    label: { ja: "スクロール慣性", en: "Scroll Inertia" },
+    description: {
+      ja: "2本指スクロールを弾いて離したあとに慣性スクロールを継続します",
+      en: "Continue smooth inertial scrolling after releasing a 2-finger flick.",
+    },
+  },
+  {
+    key: "in_scroll_decay",
+    section: "inertia_scroll",
+    type: "int32",
+    defaultValue: 980,
+    min: 0,
+    max: 1000,
+    step: 5,
+    dependsOn: "in_scroll_enable",
+    label: { ja: "スクロール慣性の伸び（減衰率）", en: "Scroll Inertia Decay" },
+    description: {
+      ja: "値が大きいほど長くスクロールします（標準: 980 / 最大: 1000）",
+      en: "Higher values coast longer before stopping (default: 980).",
+    },
+  },
+  {
+    key: "in_scroll_window_ms",
+    section: "inertia_scroll",
+    type: "int32",
+    defaultValue: 60,
+    min: 1,
+    max: 500,
+    step: 5,
+    unit: "ms",
+    advanced: true,
+    dependsOn: "in_scroll_enable",
+    label: { ja: "直近速度の計測ウィンドウ", en: "Recent Window" },
+    description: {
+      ja: "指を離す直前の何 ms 分のスクロールから初速を計算するか",
+      en: "Time window before release used to evaluate scroll flick velocity.",
+    },
+  },
+  {
+    key: "in_scroll_stale_ms",
+    section: "inertia_scroll",
+    type: "int32",
+    defaultValue: 35,
+    min: 1,
+    max: 500,
+    step: 5,
+    unit: "ms",
+    advanced: true,
+    dependsOn: "in_scroll_enable",
+    label: { ja: "静止許容ギャップ", en: "Stale Gap" },
+    description: {
+      ja: "最後のスクロール移動から指離れまでの最大許容時間",
+      en: "Max idle time between last scroll sample and release.",
+    },
+  },
+  {
+    key: "in_scroll_min_samples",
+    section: "inertia_scroll",
+    type: "int32",
+    defaultValue: 1,
+    min: 1,
+    max: 12,
+    step: 1,
+    advanced: true,
+    dependsOn: "in_scroll_enable",
+    label: { ja: "必要サンプル数", en: "Min Samples" },
+    description: {
+      ja: "慣性スクロールを開始するのに必要な直近サンプル数",
+      en: "Minimum recent scroll frames required to trigger inertia.",
+    },
+  },
+  {
+    key: "in_scroll_min_speed",
+    section: "inertia_scroll",
+    type: "int32",
+    defaultValue: 4,
+    min: 1,
+    max: 500,
+    step: 1,
+    advanced: true,
+    dependsOn: "in_scroll_enable",
+    label: { ja: "発動する最小速度", en: "Min Avg Speed" },
+    description: {
+      ja: "この平均速度以上で弾いたときだけスクロール慣性を発動します",
+      en: "Minimum average speed required to start scroll inertia.",
+    },
+  },
+
+  // 1-Finger Gestures (5)
+  {
+    key: "1f_tap_enable",
+    section: "gesture_1f",
+    type: "bool",
+    defaultValue: true,
+    label: { ja: "1本指タップ（MB1: 左クリック）", en: "1-Finger Tap (MB1 / Left Click)" },
+    description: {
+      ja: "1本指での短いタップをクリックとして出力します",
+      en: "Emit MB1 click on a quick single-finger tap.",
+    },
+  },
+  {
+    key: "1f_tap_drag_enable",
+    section: "gesture_1f",
+    type: "bool",
+    defaultValue: true,
+    dependsOn: "1f_tap_enable",
+    label: { ja: "1本指 TapDrag（タップ＆ドラッグ）", en: "1-Finger TapDrag" },
+    description: {
+      ja: "タップ直後の2回目タッチでボタンを押したままドラッグできるようにします",
+      en: "Keep MB1 held when touching down again right after a tap.",
+    },
+  },
+  {
+    key: "1f_tap_max_ms",
+    section: "gesture_1f",
+    type: "int32",
+    defaultValue: 250,
+    min: 1,
+    max: 1000,
+    step: 10,
+    unit: "ms",
+    dependsOn: "1f_tap_enable",
+    label: { ja: "タップ判定の最大時間", en: "Max Tap Duration" },
+    description: {
+      ja: "指が触れてから離れるまでこの時間以内ならタップと判定します",
+      en: "Maximum contact time recognized as a 1F tap.",
+    },
+  },
+  {
+    key: "1f_tap_move",
+    section: "gesture_1f",
+    type: "int32",
+    defaultValue: 50,
+    min: 1,
+    max: 1000,
+    step: 5,
+    dependsOn: "1f_tap_enable",
+    label: { ja: "タップ中の許容ブレ量", en: "Tap Move Tolerance" },
+    description: {
+      ja: "タップ中にこれ以上指が動くとカーソル移動とみなします",
+      en: "Max finger movement allowed during a 1F tap.",
+    },
+  },
+  {
+    key: "1f_tap_drag_gap_ms",
+    section: "gesture_1f",
+    type: "int32",
+    defaultValue: 160,
+    min: 1,
+    max: 1000,
+    step: 10,
+    unit: "ms",
+    dependsOn: "1f_tap_drag_enable",
+    label: { ja: "TapDrag 受付猶予時間", en: "TapDrag Hold Gap" },
+    description: {
+      ja: "1回目のタップ後に2回目タッチを待つ最大時間",
+      en: "Max wait window after 1F tap to engage drag hold.",
+    },
+  },
+
+  // 2-Finger Tap (5)
+  {
+    key: "2f_tap_enable",
+    section: "gesture_2f_tap",
+    type: "bool",
+    defaultValue: true,
+    label: { ja: "2本指タップ（MB2: 右クリック）", en: "2-Finger Tap (MB2 / Right Click)" },
+    description: {
+      ja: "2本指での短いタップを右クリック等として出力します",
+      en: "Emit MB2 click on a quick two-finger tap.",
+    },
+  },
+  {
+    key: "2f_tap_drag_enable",
+    section: "gesture_2f_tap",
+    type: "bool",
+    defaultValue: true,
+    dependsOn: "2f_tap_enable",
+    label: { ja: "2本指 TapDrag", en: "2-Finger TapDrag" },
+    description: {
+      ja: "2本指タップ直後の2回目タッチで右ドラッグ等を保持します",
+      en: "Keep MB2 held when touching down again right after a 2F tap.",
+    },
+  },
+  {
+    key: "2f_tap_max_ms",
+    section: "gesture_2f_tap",
+    type: "int32",
+    defaultValue: 250,
+    min: 1,
+    max: 1000,
+    step: 10,
+    unit: "ms",
+    dependsOn: "2f_tap_enable",
+    label: { ja: "タップ判定の最大時間", en: "Max Tap Duration" },
+    description: {
+      ja: "2本指タップと判定する最大接触時間",
+      en: "Maximum contact time recognized as a 2F tap.",
+    },
+  },
+  {
+    key: "2f_tap_move",
+    section: "gesture_2f_tap",
+    type: "int32",
+    defaultValue: 50,
+    min: 1,
+    max: 1000,
+    step: 5,
+    dependsOn: "2f_tap_enable",
+    label: { ja: "タップ中の許容ブレ量", en: "Tap Move Tolerance" },
+    description: {
+      ja: "2本指タップ中に許容する重心・指間距離の変化量",
+      en: "Max centroid/distance movement allowed during a 2F tap.",
+    },
+  },
+  {
+    key: "2f_tap_drag_gap_ms",
+    section: "gesture_2f_tap",
+    type: "int32",
+    defaultValue: 200,
+    min: 1,
+    max: 1000,
+    step: 10,
+    unit: "ms",
+    dependsOn: "2f_tap_drag_enable",
+    label: { ja: "TapDrag 受付猶予時間", en: "TapDrag Hold Gap" },
+    description: {
+      ja: "2本指タップ後に2回目タッチを待つ最大時間",
+      en: "Max wait window after 2F tap to engage drag hold.",
+    },
+  },
+
+  // 2-Finger Scroll (3)
+  {
+    key: "2f_scroll_v_enable",
+    section: "gesture_2f_scroll",
+    type: "bool",
+    defaultValue: true,
+    label: { ja: "2本指 縦スクロール", en: "Vertical Scroll" },
+    description: {
+      ja: "2本指ドラッグによる上下スクロールを有効化します",
+      en: "Enable two-finger vertical scrolling.",
+    },
+  },
+  {
+    key: "2f_scroll_h_enable",
+    section: "gesture_2f_scroll",
+    type: "bool",
+    defaultValue: true,
+    label: { ja: "2本指 横スクロール", en: "Horizontal Scroll" },
+    description: {
+      ja: "2本指ドラッグによる左右スクロールを有効化します",
+      en: "Enable two-finger horizontal scrolling.",
+    },
+  },
+  {
+    key: "2f_scroll_start_move",
+    section: "gesture_2f_scroll",
+    type: "int32",
+    defaultValue: 50,
+    min: 1,
+    max: 2000,
+    step: 5,
+    label: { ja: "スクロール開始しきい値", en: "Scroll Start Threshold" },
+    description: {
+      ja: "2本指がこれ以上動くとスクロールモードへ移行します",
+      en: "Centroid movement required before entering scroll mode.",
+    },
+  },
+
+  // 2-Finger Pinch (3)
+  {
+    key: "2f_pinch_enable",
+    section: "gesture_2f_pinch",
+    type: "bool",
+    defaultValue: true,
+    label: { ja: "2本指ピンチ（ズーム）", en: "2-Finger Pinch (Zoom)" },
+    description: {
+      ja: "2本指を開閉して ZMOD + ホイール（ズーム等）を出力します",
+      en: "Emit ZMOD + wheel events on two-finger pinch in/out.",
+    },
+  },
+  {
+    key: "2f_pinch_start_dist",
+    section: "gesture_2f_pinch",
+    type: "int32",
+    defaultValue: 100,
+    min: 1,
+    max: 2000,
+    step: 10,
+    dependsOn: "2f_pinch_enable",
+    label: { ja: "ピンチ開始しきい値", en: "Pinch Start Distance" },
+    description: {
+      ja: "2本指の間隔変化がこれ以上に達するとピンチを開始します",
+      en: "Finger spacing change required to start pinch mode.",
+    },
+  },
+  {
+    key: "2f_pinch_wheel_gain",
+    section: "gesture_2f_pinch",
+    type: "int32",
+    defaultValue: 40,
+    min: 1,
+    max: 100,
+    step: 2,
+    unit: "x0.1",
+    dependsOn: "2f_pinch_enable",
+    label: { ja: "ピンチズーム感度", en: "Pinch Wheel Gain" },
+    description: {
+      ja: "ピンチ時のホイール出力倍率（10 = 1.0x、40 = 4.0x）",
+      en: "Pinch wheel output multiplier (10 = 1.0x, 40 = 4.0x).",
+    },
+  },
+
+  // 3-Finger Gestures (6)
+  {
+    key: "3f_tap_enable",
+    section: "gesture_3f",
+    type: "bool",
+    defaultValue: true,
+    label: { ja: "3本指タップ（MB3: 中クリック）", en: "3-Finger Tap (MB3 / Middle Click)" },
+    description: {
+      ja: "3本指での短いタップを中クリック等として出力します",
+      en: "Emit MB3 click on a quick three-finger tap.",
+    },
+  },
+  {
+    key: "3f_tap_drag_enable",
+    section: "gesture_3f",
+    type: "bool",
+    defaultValue: true,
+    dependsOn: "3f_tap_enable",
+    label: { ja: "3本指 TapDrag", en: "3-Finger TapDrag" },
+    description: {
+      ja: "3本指タップ直後の2回目タッチで中ドラッグ等を保持します",
+      en: "Keep MB3 held when touching down again right after a 3F tap.",
+    },
+  },
+  {
+    key: "3f_tap_max_ms",
+    section: "gesture_3f",
+    type: "int32",
+    defaultValue: 200,
+    min: 1,
+    max: 1000,
+    step: 10,
+    unit: "ms",
+    dependsOn: "3f_tap_enable",
+    label: { ja: "タップ判定の最大時間", en: "Max Tap Duration" },
+    description: {
+      ja: "3本指タップと判定する最大接触時間",
+      en: "Maximum contact time recognized as a 3F tap.",
+    },
+  },
+  {
+    key: "3f_tap_move",
+    section: "gesture_3f",
+    type: "int32",
+    defaultValue: 35,
+    min: 1,
+    max: 1000,
+    step: 5,
+    dependsOn: "3f_tap_enable",
+    label: { ja: "タップ中の許容ブレ量", en: "Tap Move Tolerance" },
+    description: {
+      ja: "3本指タップ中に許容する移動量",
+      en: "Max finger movement allowed during a 3F tap.",
+    },
+  },
+  {
+    key: "3f_tap_drag_gap_ms",
+    section: "gesture_3f",
+    type: "int32",
+    defaultValue: 200,
+    min: 1,
+    max: 1000,
+    step: 10,
+    unit: "ms",
+    dependsOn: "3f_tap_drag_enable",
+    label: { ja: "TapDrag 受付猶予時間", en: "TapDrag Hold Gap" },
+    description: {
+      ja: "3本指タップ後に2回目タッチを待つ最大時間",
+      en: "Max wait window after 3F tap to engage drag hold.",
+    },
+  },
+  {
+    key: "3f_swipe_threshold",
+    section: "gesture_3f",
+    type: "int32",
+    defaultValue: 200,
+    min: 0,
+    max: 1000,
+    step: 10,
+    label: { ja: "3本指スワイプ発動距離（0=無効）", en: "3-Finger Swipe Distance (0 = Off)" },
+    description: {
+      ja: "上下左右の3本指スワイプ（MB4〜7）が発動する距離。0 にすると無効になります",
+      en: "Swipe travel required to trigger MB4-7. Set to 0 to disable 3F swipe.",
+    },
+  },
+];
+
+export const SCHEMA_BY_KEY: Record<string, SettingSchemaItem> = Object.fromEntries(
+  IQS9151_SETTINGS_SCHEMA.map((item) => [item.key, item]),
+);
