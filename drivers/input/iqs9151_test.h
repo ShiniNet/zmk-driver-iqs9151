@@ -47,6 +47,7 @@ void iqs9151_test_process_frame(void *ctx,
 void iqs9151_test_set_event_hook(iqs9151_test_event_hook_t hook, void *user_data);
 
 uint16_t iqs9151_test_hold_button(const void *ctx);
+uint16_t iqs9151_test_drag_lock_button(const void *ctx);
 bool iqs9151_test_one_finger_drag_locked(const void *ctx);
 void iqs9151_test_force_hold_button(void *ctx, uint16_t button);
 uint8_t iqs9151_test_prev_finger_count(const void *ctx);

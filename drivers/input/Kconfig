@@ -144,7 +144,7 @@ config INPUT_IQS9151_1F_TAPDRAG_LOCK_ENABLE
 config INPUT_IQS9151_1F_TAPDRAG_LOCK_MS
     int "IQS9151 single-finger TapDrag lock hold threshold (ms)"
     range 100 3000
-    default 500
+    default 1000
     help
       Minimum duration of the 1F TapDrag second touch required to engage
       drag lock (driver-side).
@@ -237,6 +237,32 @@ config INPUT_IQS9151_2F_TAPDRAG_GAP_MAX_MS
     help
       Maximum time to keep BTN1 pressed after a 2F tap while waiting
       for a second 2F touch (driver-side).
+
+config INPUT_IQS9151_2F_TAPDRAG_LOCK_ENABLE
+    bool "IQS9151 two-finger TapDrag lock enable"
+    default n
+    help
+      Enable two-finger TapDrag lock (drag hold) in the driver.
+      When enabled, holding the second touch of a 2F TapDrag (including
+      after reducing to 1 finger while dragging) for at least
+      CONFIG_INPUT_IQS9151_2F_TAPDRAG_LOCK_MS keeps BTN1 pressed after
+      lifting all fingers until unlocked by a 1F/2F/3F tap or timeout.
+
+config INPUT_IQS9151_2F_TAPDRAG_LOCK_MS
+    int "IQS9151 two-finger TapDrag lock hold threshold (ms)"
+    range 100 3000
+    default 1000
+    help
+      Minimum total duration of the 2F TapDrag second touch required to
+      engage drag lock (driver-side).
+
+config INPUT_IQS9151_2F_TAPDRAG_LOCK_TIMEOUT_MS
+    int "IQS9151 two-finger TapDrag lock inactivity timeout (ms, 0=off)"
+    range 0 30000
+    default 0
+    help
+      Auto-release timeout in milliseconds while 2F TapDrag lock is active
+      with no touch or inertia activity. Set to 0 to disable auto-release.
 
 config INPUT_IQS9151_SCROLL_Y_ENABLE
     bool "IQS9151 vertical scroll enable"
@@ -374,6 +400,32 @@ config INPUT_IQS9151_3F_TAPDRAG_GAP_MAX_MS
     help
       Maximum time to keep BTN2 pressed after a 3F tap while waiting
       for a second 3F touch (driver-side).
+
+config INPUT_IQS9151_3F_TAPDRAG_LOCK_ENABLE
+    bool "IQS9151 three-finger TapDrag lock enable"
+    default n
+    help
+      Enable three-finger TapDrag lock (drag hold) in the driver.
+      When enabled, holding the second touch of a 3F TapDrag (including
+      after reducing to 2 or 1 finger while dragging) for at least
+      CONFIG_INPUT_IQS9151_3F_TAPDRAG_LOCK_MS keeps BTN2 pressed after
+      lifting all fingers until unlocked by a 1F/2F/3F tap or timeout.
+
+config INPUT_IQS9151_3F_TAPDRAG_LOCK_MS
+    int "IQS9151 three-finger TapDrag lock hold threshold (ms)"
+    range 100 3000
+    default 1000
+    help
+      Minimum total duration of the 3F TapDrag second touch required to
+      engage drag lock (driver-side).
+
+config INPUT_IQS9151_3F_TAPDRAG_LOCK_TIMEOUT_MS
+    int "IQS9151 three-finger TapDrag lock inactivity timeout (ms, 0=off)"
+    range 0 30000
+    default 0
+    help
+      Auto-release timeout in milliseconds while 3F TapDrag lock is active
+      with no touch or inertia activity. Set to 0 to disable auto-release.
 
 config INPUT_IQS9151_3F_SWIPE_THRESHOLD
     int "IQS9151 three-finger swipe threshold"

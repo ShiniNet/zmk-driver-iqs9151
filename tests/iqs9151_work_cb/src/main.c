@@ -1795,4 +1795,240 @@ ZTEST_F(iqs9151_work_cb, test_two_finger_scroll_snap_uses_rotated_coordinates) {
     zassert_equal(fixture->log.events[1].code, INPUT_REL_HWHEEL, "Expected HWHEEL[1]");
 }
 
+ZTEST_F(iqs9151_work_cb,
+        test_two_finger_tapdrag_lock_engages_across_two_to_one_allows_inertia_and_unlocks) {
+    struct iqs9151_runtime_config cfg;
+    const struct iqs9151_test_frame two_down =
+        make_frame(2U,
+                   IQS9151_TP_FINGER1_CONFIDENCE | IQS9151_TP_FINGER2_CONFIDENCE | 2U,
+                   0, 0, 0, 100, 100, 200, 100);
+    const struct iqs9151_test_frame one_drag =
+        make_frame(1U,
+                   IQS9151_TP_FINGER1_CONFIDENCE | IQS9151_TP_MOVEMENT_DETECTED | 1U,
+                   20, 0, 0, 160, 100, 0, 0);
+    const struct iqs9151_test_frame flick_1 =
+        make_frame(1U,
+                   IQS9151_TP_FINGER1_CONFIDENCE | IQS9151_TP_MOVEMENT_DETECTED | 1U,
+                   24, 0, 0, 200, 100, 0, 0);
+    const struct iqs9151_test_frame flick_2 =
+        make_frame(1U,
+                   IQS9151_TP_FINGER1_CONFIDENCE | IQS9151_TP_MOVEMENT_DETECTED | 1U,
+                   24, 0, 0, 250, 100, 0, 0);
+    const struct iqs9151_test_frame tap_down =
+        make_frame(1U, IQS9151_TP_FINGER1_CONFIDENCE | 1U, 0, 0, 0, 300, 100, 0, 0);
+    const struct iqs9151_test_frame release =
+        make_frame(0U, 0U, 0, 0, 0, 0, 0, 0, 0);
+
+    iqs9151_get_runtime_config(&cfg);
+    cfg.tap_drag_2f_lock_enable = true;
+    cfg.tap_drag_2f_lock_ms = 120;
+    cfg.tap_drag_2f_lock_timeout_ms = 0;
+    iqs9151_set_runtime_config(&cfg);
+
+    iqs9151_test_process_frame(fixture->ctx, &two_down, k_uptime_get());
+    iqs9151_test_process_frame(fixture->ctx, &release, k_uptime_get());
+    iqs9151_test_process_frame(fixture->ctx, &two_down, k_uptime_get());
+    k_msleep(40);
+    iqs9151_test_process_frame(fixture->ctx, &one_drag, k_uptime_get());
+    k_msleep(100);
+    iqs9151_test_process_frame(fixture->ctx, &one_drag, k_uptime_get());
+    iqs9151_test_process_frame(fixture->ctx, &release, k_uptime_get());
+
+    zassert_equal(iqs9151_test_drag_lock_button(fixture->ctx), INPUT_BTN_1,
+                  "2F TapDrag lock should engage across 2->1 drag duration");
+    zassert_equal(iqs9151_test_hold_button(fixture->ctx), INPUT_BTN_1,
+                  "BTN1 should remain held after lifting");
+
+    memset(&fixture->log, 0, sizeof(fixture->log));
+    const int64_t t0 = k_uptime_get();
+    iqs9151_test_process_frame(fixture->ctx, &flick_1, t0);
+    iqs9151_test_process_frame(fixture->ctx, &flick_2, t0 + 10);
+    iqs9151_test_process_frame(fixture->ctx, &release, t0 + 20);
+
+    zassert_equal(iqs9151_test_drag_lock_button(fixture->ctx), INPUT_BTN_1,
+                  "1F flick should keep 2F drag lock active");
+    zassert_true(iqs9151_test_cursor_inertia_active(fixture->ctx),
+                 "Cursor inertia should start while 2F drag-locked");
+
+    memset(&fixture->log, 0, sizeof(fixture->log));
+    iqs9151_test_process_frame(fixture->ctx, &tap_down, k_uptime_get());
+    zassert_false(iqs9151_test_cursor_inertia_active(fixture->ctx),
+                  "Touching down while 2F drag-locked should stop cursor inertia");
+    iqs9151_test_process_frame(fixture->ctx, &release, k_uptime_get());
+
+    zassert_equal(iqs9151_test_drag_lock_button(fixture->ctx), 0U,
+                  "1F tap should unlock 2F drag lock");
+    zassert_equal(iqs9151_test_hold_button(fixture->ctx), 0U,
+                  "BTN1 should be released on unlock tap");
+    zassert_equal(fixture->log.count, 1U,
+                  "Unlock tap should emit only BTN1 release");
+    zassert_equal(fixture->log.events[0].code, INPUT_BTN_1, "Expected BTN1 release");
+    zassert_equal(fixture->log.events[0].value, 0, "Expected key release");
+}
+
+ZTEST_F(iqs9151_work_cb,
+        test_two_finger_tapdrag_lock_auto_releases_on_inactivity_timeout) {
+    struct iqs9151_runtime_config cfg;
+    const struct iqs9151_test_frame two_down =
+        make_frame(2U,
+                   IQS9151_TP_FINGER1_CONFIDENCE | IQS9151_TP_FINGER2_CONFIDENCE | 2U,
+                   0, 0, 0, 100, 100, 200, 100);
+    const struct iqs9151_test_frame release =
+        make_frame(0U, 0U, 0, 0, 0, 0, 0, 0, 0);
+
+    iqs9151_get_runtime_config(&cfg);
+    cfg.tap_drag_2f_lock_enable = true;
+    cfg.tap_drag_2f_lock_ms = 100;
+    cfg.tap_drag_2f_lock_timeout_ms = 120;
+    iqs9151_set_runtime_config(&cfg);
+
+    iqs9151_test_process_frame(fixture->ctx, &two_down, k_uptime_get());
+    iqs9151_test_process_frame(fixture->ctx, &release, k_uptime_get());
+    iqs9151_test_process_frame(fixture->ctx, &two_down, k_uptime_get());
+    k_msleep(120);
+    iqs9151_test_process_frame(fixture->ctx, &release, k_uptime_get());
+
+    zassert_equal(iqs9151_test_drag_lock_button(fixture->ctx), INPUT_BTN_1,
+                  "2F drag lock should be active");
+
+    memset(&fixture->log, 0, sizeof(fixture->log));
+    k_msleep(160);
+
+    zassert_equal(iqs9151_test_drag_lock_button(fixture->ctx), 0U,
+                  "2F drag lock should auto-release on inactivity timeout");
+    zassert_equal(iqs9151_test_hold_button(fixture->ctx), 0U,
+                  "BTN1 should be released on timeout");
+    zassert_equal(fixture->log.count, 1U, "Expected BTN1 release event");
+    zassert_equal(fixture->log.events[0].code, INPUT_BTN_1, "Expected BTN1 code");
+    zassert_equal(fixture->log.events[0].value, 0, "Expected release value");
+}
+
+ZTEST_F(iqs9151_work_cb,
+        test_three_finger_tapdrag_lock_engages_across_three_to_one_unlocks_and_times_out) {
+    struct iqs9151_runtime_config cfg;
+    const struct iqs9151_test_frame three_down =
+        make_frame(3U, IQS9151_TP_FINGER1_CONFIDENCE | 3U, 0, 0, 0, 200, 200, 0, 0);
+    const struct iqs9151_test_frame two_mid =
+        make_frame(2U,
+                   IQS9151_TP_FINGER1_CONFIDENCE | IQS9151_TP_FINGER2_CONFIDENCE | 2U,
+                   0, 0, 0, 200, 200, 300, 200);
+    const struct iqs9151_test_frame one_drag =
+        make_frame(1U,
+                   IQS9151_TP_FINGER1_CONFIDENCE | IQS9151_TP_MOVEMENT_DETECTED | 1U,
+                   20, 0, 0, 260, 200, 0, 0);
+    const struct iqs9151_test_frame release =
+        make_frame(0U, 0U, 0, 0, 0, 0, 0, 0, 0);
+
+    iqs9151_get_runtime_config(&cfg);
+    cfg.tap_drag_3f_lock_enable = true;
+    cfg.tap_drag_3f_lock_ms = 120;
+    cfg.tap_drag_3f_lock_timeout_ms = 0;
+    cfg.tap_2f_enable = false;
+    iqs9151_set_runtime_config(&cfg);
+
+    iqs9151_test_process_frame(fixture->ctx, &three_down, k_uptime_get());
+    iqs9151_test_process_frame(fixture->ctx, &release, k_uptime_get());
+    iqs9151_test_process_frame(fixture->ctx, &three_down, k_uptime_get());
+    k_msleep(40);
+    iqs9151_test_process_frame(fixture->ctx, &two_mid, k_uptime_get());
+    k_msleep(40);
+    iqs9151_test_process_frame(fixture->ctx, &one_drag, k_uptime_get());
+    k_msleep(60);
+    iqs9151_test_process_frame(fixture->ctx, &one_drag, k_uptime_get());
+    iqs9151_test_process_frame(fixture->ctx, &release, k_uptime_get());
+
+    zassert_equal(iqs9151_test_drag_lock_button(fixture->ctx), INPUT_BTN_2,
+                  "3F TapDrag lock should engage across 3->2->1 drag duration");
+    zassert_equal(iqs9151_test_hold_button(fixture->ctx), INPUT_BTN_2,
+                  "BTN2 should remain held after lifting");
+
+    memset(&fixture->log, 0, sizeof(fixture->log));
+    iqs9151_test_process_frame(fixture->ctx, &two_mid, k_uptime_get());
+    iqs9151_test_process_frame(fixture->ctx, &release, k_uptime_get());
+
+    zassert_equal(iqs9151_test_drag_lock_button(fixture->ctx), 0U,
+                  "2F tap should unlock 3F drag lock even when 2F tap is disabled");
+    zassert_equal(iqs9151_test_hold_button(fixture->ctx), 0U,
+                  "BTN2 should be released on 2F unlock tap");
+    zassert_equal(fixture->log.count, 1U, "Expected only BTN2 release");
+    zassert_equal(fixture->log.events[0].code, INPUT_BTN_2, "Expected BTN2 code");
+    zassert_equal(fixture->log.events[0].value, 0, "Expected release value");
+
+    cfg.tap_drag_3f_lock_ms = 100;
+    cfg.tap_drag_3f_lock_timeout_ms = 120;
+    iqs9151_set_runtime_config(&cfg);
+
+    iqs9151_test_process_frame(fixture->ctx, &three_down, k_uptime_get());
+    iqs9151_test_process_frame(fixture->ctx, &release, k_uptime_get());
+    iqs9151_test_process_frame(fixture->ctx, &three_down, k_uptime_get());
+    k_msleep(120);
+    iqs9151_test_process_frame(fixture->ctx, &release, k_uptime_get());
+
+    zassert_equal(iqs9151_test_drag_lock_button(fixture->ctx), INPUT_BTN_2,
+                  "3F drag lock should engage on stationary hold");
+
+    memset(&fixture->log, 0, sizeof(fixture->log));
+    k_msleep(160);
+
+    zassert_equal(iqs9151_test_drag_lock_button(fixture->ctx), 0U,
+                  "3F drag lock should auto-release on inactivity timeout");
+    zassert_equal(iqs9151_test_hold_button(fixture->ctx), 0U,
+                  "BTN2 should be cleared on timeout");
+    zassert_equal(fixture->log.count, 1U, "Expected BTN2 release event");
+    zassert_equal(fixture->log.events[0].code, INPUT_BTN_2, "Expected BTN2 code");
+    zassert_equal(fixture->log.events[0].value, 0, "Expected release value");
+}
+
+ZTEST_F(iqs9151_work_cb,
+        test_two_and_three_finger_short_tapdrag_below_lock_threshold_releases) {
+    struct iqs9151_runtime_config cfg;
+    const struct iqs9151_test_frame two_down =
+        make_frame(2U,
+                   IQS9151_TP_FINGER1_CONFIDENCE | IQS9151_TP_FINGER2_CONFIDENCE | 2U,
+                   0, 0, 0, 100, 100, 200, 100);
+    const struct iqs9151_test_frame three_down =
+        make_frame(3U, IQS9151_TP_FINGER1_CONFIDENCE | 3U, 0, 0, 0, 200, 200, 0, 0);
+    const struct iqs9151_test_frame one_drag =
+        make_frame(1U,
+                   IQS9151_TP_FINGER1_CONFIDENCE | IQS9151_TP_MOVEMENT_DETECTED | 1U,
+                   24, 0, 0, 260, 200, 0, 0);
+    const struct iqs9151_test_frame release =
+        make_frame(0U, 0U, 0, 0, 0, 0, 0, 0, 0);
+
+    iqs9151_get_runtime_config(&cfg);
+    cfg.tap_drag_2f_lock_enable = true;
+    cfg.tap_drag_2f_lock_ms = 250;
+    cfg.tap_drag_3f_lock_enable = true;
+    cfg.tap_drag_3f_lock_ms = 250;
+    iqs9151_set_runtime_config(&cfg);
+
+    iqs9151_test_process_frame(fixture->ctx, &two_down, k_uptime_get());
+    iqs9151_test_process_frame(fixture->ctx, &release, k_uptime_get());
+    iqs9151_test_process_frame(fixture->ctx, &two_down, k_uptime_get());
+    k_msleep(30);
+    iqs9151_test_process_frame(fixture->ctx, &one_drag, k_uptime_get());
+    iqs9151_test_process_frame(fixture->ctx, &release, k_uptime_get());
+
+    zassert_equal(iqs9151_test_drag_lock_button(fixture->ctx), 0U,
+                  "Short 2F TapDrag should not lock");
+    zassert_equal(iqs9151_test_hold_button(fixture->ctx), 0U,
+                  "BTN1 should release immediately");
+    zassert_false(iqs9151_test_cursor_inertia_active(fixture->ctx),
+                  "Short unlocked 2F TapDrag should not start cursor inertia");
+
+    iqs9151_test_process_frame(fixture->ctx, &three_down, k_uptime_get());
+    iqs9151_test_process_frame(fixture->ctx, &release, k_uptime_get());
+    iqs9151_test_process_frame(fixture->ctx, &three_down, k_uptime_get());
+    k_msleep(30);
+    iqs9151_test_process_frame(fixture->ctx, &one_drag, k_uptime_get());
+    iqs9151_test_process_frame(fixture->ctx, &release, k_uptime_get());
+
+    zassert_equal(iqs9151_test_drag_lock_button(fixture->ctx), 0U,
+                  "Short 3F TapDrag should not lock");
+    zassert_equal(iqs9151_test_hold_button(fixture->ctx), 0U,
+                  "BTN2 should release immediately");
+    zassert_false(iqs9151_test_cursor_inertia_active(fixture->ctx),
+                  "Short unlocked 3F TapDrag should not start cursor inertia");
+}
+
 ZTEST_SUITE(iqs9151_work_cb, NULL, iqs9151_work_cb_setup, iqs9151_work_cb_before, NULL, NULL);

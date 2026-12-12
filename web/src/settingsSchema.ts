@@ -397,7 +397,7 @@ export const IQS9151_SETTINGS_SCHEMA: SettingSchemaItem[] = [
     key: "1f_drag_lock_ms",
     section: "gesture_1f",
     type: "int32",
-    defaultValue: 500,
+    defaultValue: 1000,
     min: 100,
     max: 3000,
     step: 50,
@@ -426,7 +426,7 @@ export const IQS9151_SETTINGS_SCHEMA: SettingSchemaItem[] = [
     },
   },
 
-  // 2-Finger Tap (5)
+  // 2-Finger Tap (8)
   {
     key: "2f_tap_enable",
     section: "gesture_2f_tap",
@@ -495,6 +495,50 @@ export const IQS9151_SETTINGS_SCHEMA: SettingSchemaItem[] = [
     description: {
       ja: "2本指タップ後に2回目タッチを待つ最大時間",
       en: "Max wait window after 2F tap to engage drag hold.",
+    },
+  },
+  {
+    key: "2f_drag_lock_enable",
+    section: "gesture_2f_tap",
+    type: "bool",
+    defaultValue: false,
+    dependsOn: "2f_tap_drag_enable",
+    label: { ja: "2本指 TapDrag ロック（ドラッグ保持）", en: "2-Finger TapDrag Lock (Drag Hold)" },
+    description: {
+      ja: "2F TapDrag の2回目タッチ（途中の1本指ドラッグ含む）を一定時間以上続けると指を離しても MB2 を保持します（1〜3本指タップで解除・ロック中も慣性/2Fスクロール可）",
+      en: "Keep MB2 latched after lifting if the 2nd 2F TapDrag touch (including 2F→1F drag) lasts long enough (unlock with any 1F–3F tap; inertia and 2F scroll remain active).",
+    },
+  },
+  {
+    key: "2f_drag_lock_ms",
+    section: "gesture_2f_tap",
+    type: "int32",
+    defaultValue: 1000,
+    min: 100,
+    max: 3000,
+    step: 50,
+    unit: "ms",
+    dependsOn: "2f_drag_lock_enable",
+    label: { ja: "ドラッグロック発動時間", en: "Drag Lock Hold Time" },
+    description: {
+      ja: "2回目2本指タッチ着地から全指離しまでの通算時間がこの値以上に達するとドラッグロックが発動します",
+      en: "Minimum total duration from 2nd 2F touch down (including 2F→1F drag) to latch drag lock.",
+    },
+  },
+  {
+    key: "2f_drag_lock_timeout_ms",
+    section: "gesture_2f_tap",
+    type: "int32",
+    defaultValue: 0,
+    min: 0,
+    max: 30000,
+    step: 500,
+    unit: "ms",
+    dependsOn: "2f_drag_lock_enable",
+    label: { ja: "無操作自動解除タイムアウト（0=無効）", en: "Drag Lock Auto-Release Timeout (0 = Off)" },
+    description: {
+      ja: "2F ドラッグロック中に無操作（指離れ・慣性停止）がこの時間続くと自動で解除します。0 で無制限",
+      en: "Automatically release 2F drag lock after this idle duration with no touch or inertia. Set to 0 to disable.",
     },
   },
 
@@ -607,7 +651,7 @@ export const IQS9151_SETTINGS_SCHEMA: SettingSchemaItem[] = [
     },
   },
 
-  // 3-Finger Gestures (6)
+  // 3-Finger Gestures (9)
   {
     key: "3f_tap_enable",
     section: "gesture_3f",
@@ -676,6 +720,50 @@ export const IQS9151_SETTINGS_SCHEMA: SettingSchemaItem[] = [
     description: {
       ja: "3本指タップ後に2回目タッチを待つ最大時間",
       en: "Max wait window after 3F tap to engage drag hold.",
+    },
+  },
+  {
+    key: "3f_drag_lock_enable",
+    section: "gesture_3f",
+    type: "bool",
+    defaultValue: false,
+    dependsOn: "3f_tap_drag_enable",
+    label: { ja: "3本指 TapDrag ロック（ドラッグ保持）", en: "3-Finger TapDrag Lock (Drag Hold)" },
+    description: {
+      ja: "3F TapDrag の2回目タッチ（途中の2F/1Fドラッグ含む）を一定時間以上続けると指を離しても MB3 を保持します（1〜3本指タップで解除・ロック中も慣性/2Fスクロール可）",
+      en: "Keep MB3 latched after lifting if the 2nd 3F TapDrag touch (including 3F→2F/1F drag) lasts long enough (unlock with any 1F–3F tap; inertia and 2F scroll remain active).",
+    },
+  },
+  {
+    key: "3f_drag_lock_ms",
+    section: "gesture_3f",
+    type: "int32",
+    defaultValue: 1000,
+    min: 100,
+    max: 3000,
+    step: 50,
+    unit: "ms",
+    dependsOn: "3f_drag_lock_enable",
+    label: { ja: "ドラッグロック発動時間", en: "Drag Lock Hold Time" },
+    description: {
+      ja: "2回目3本指タッチ着地から全指離しまでの通算時間がこの値以上に達するとドラッグロックが発動します",
+      en: "Minimum total duration from 3rd-finger 2nd touch down (including 3F→2F/1F drag) to latch drag lock.",
+    },
+  },
+  {
+    key: "3f_drag_lock_timeout_ms",
+    section: "gesture_3f",
+    type: "int32",
+    defaultValue: 0,
+    min: 0,
+    max: 30000,
+    step: 500,
+    unit: "ms",
+    dependsOn: "3f_drag_lock_enable",
+    label: { ja: "無操作自動解除タイムアウト（0=無効）", en: "Drag Lock Auto-Release Timeout (0 = Off)" },
+    description: {
+      ja: "3F ドラッグロック中に無操作（指離れ・慣性停止）がこの時間続くと自動で解除します。0 で無制限",
+      en: "Automatically release 3F drag lock after this idle duration with no touch or inertia. Set to 0 to disable.",
     },
   },
   {

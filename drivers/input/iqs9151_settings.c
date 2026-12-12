@@ -112,7 +112,7 @@ IQS9151_DEFINE_INT_SETTING(iqs9151_s_1f_drag_lock_ms, "1f_drag_lock_ms",
 IQS9151_DEFINE_INT_SETTING(iqs9151_s_1f_drag_lock_timeout_ms, "1f_drag_lock_timeout_ms",
                            CONFIG_INPUT_IQS9151_1F_TAPDRAG_LOCK_TIMEOUT_MS, 0, 30000);
 
-/* 2-finger gesture settings (13) */
+/* 2-finger gesture settings (16) */
 IQS9151_DEFINE_BOOL_SETTING(iqs9151_s_2f_tap_enable, "2f_tap_enable",
                             IS_ENABLED(CONFIG_INPUT_IQS9151_2F_TAP_ENABLE));
 IQS9151_DEFINE_INT_SETTING(iqs9151_s_2f_tap_max_ms, "2f_tap_max_ms",
@@ -123,6 +123,12 @@ IQS9151_DEFINE_BOOL_SETTING(iqs9151_s_2f_tap_drag_enable, "2f_tap_drag_enable",
                             IS_ENABLED(CONFIG_INPUT_IQS9151_2F_PRESSHOLD_ENABLE));
 IQS9151_DEFINE_INT_SETTING(iqs9151_s_2f_tap_drag_gap_ms, "2f_tap_drag_gap_ms",
                            CONFIG_INPUT_IQS9151_2F_TAPDRAG_GAP_MAX_MS, 1, 1000);
+IQS9151_DEFINE_BOOL_SETTING(iqs9151_s_2f_drag_lock_enable, "2f_drag_lock_enable",
+                            IS_ENABLED(CONFIG_INPUT_IQS9151_2F_TAPDRAG_LOCK_ENABLE));
+IQS9151_DEFINE_INT_SETTING(iqs9151_s_2f_drag_lock_ms, "2f_drag_lock_ms",
+                           CONFIG_INPUT_IQS9151_2F_TAPDRAG_LOCK_MS, 100, 3000);
+IQS9151_DEFINE_INT_SETTING(iqs9151_s_2f_drag_lock_timeout_ms, "2f_drag_lock_timeout_ms",
+                           CONFIG_INPUT_IQS9151_2F_TAPDRAG_LOCK_TIMEOUT_MS, 0, 30000);
 IQS9151_DEFINE_BOOL_SETTING(iqs9151_s_2f_scroll_v_enable, "2f_scroll_v_enable",
                             IS_ENABLED(CONFIG_INPUT_IQS9151_SCROLL_Y_ENABLE));
 IQS9151_DEFINE_BOOL_SETTING(iqs9151_s_2f_scroll_h_enable, "2f_scroll_h_enable",
@@ -140,7 +146,7 @@ IQS9151_DEFINE_INT_SETTING(iqs9151_s_2f_pinch_start_dist, "2f_pinch_start_dist",
 IQS9151_DEFINE_INT_SETTING(iqs9151_s_2f_pinch_wheel_gain, "2f_pinch_wheel_gain",
                            CONFIG_INPUT_IQS9151_2F_PINCH_WHEEL_GAIN_X10, 1, 100);
 
-/* 3-finger gesture settings (6) */
+/* 3-finger gesture settings (9) */
 IQS9151_DEFINE_BOOL_SETTING(iqs9151_s_3f_tap_enable, "3f_tap_enable",
                             IS_ENABLED(CONFIG_INPUT_IQS9151_3F_TAP_ENABLE));
 IQS9151_DEFINE_INT_SETTING(iqs9151_s_3f_tap_max_ms, "3f_tap_max_ms",
@@ -151,6 +157,12 @@ IQS9151_DEFINE_BOOL_SETTING(iqs9151_s_3f_tap_drag_enable, "3f_tap_drag_enable",
                             IS_ENABLED(CONFIG_INPUT_IQS9151_3F_PRESSHOLD_ENABLE));
 IQS9151_DEFINE_INT_SETTING(iqs9151_s_3f_tap_drag_gap_ms, "3f_tap_drag_gap_ms",
                            CONFIG_INPUT_IQS9151_3F_TAPDRAG_GAP_MAX_MS, 1, 1000);
+IQS9151_DEFINE_BOOL_SETTING(iqs9151_s_3f_drag_lock_enable, "3f_drag_lock_enable",
+                            IS_ENABLED(CONFIG_INPUT_IQS9151_3F_TAPDRAG_LOCK_ENABLE));
+IQS9151_DEFINE_INT_SETTING(iqs9151_s_3f_drag_lock_ms, "3f_drag_lock_ms",
+                           CONFIG_INPUT_IQS9151_3F_TAPDRAG_LOCK_MS, 100, 3000);
+IQS9151_DEFINE_INT_SETTING(iqs9151_s_3f_drag_lock_timeout_ms, "3f_drag_lock_timeout_ms",
+                           CONFIG_INPUT_IQS9151_3F_TAPDRAG_LOCK_TIMEOUT_MS, 0, 30000);
 IQS9151_DEFINE_INT_SETTING(iqs9151_s_3f_swipe_threshold, "3f_swipe_threshold",
                            CONFIG_INPUT_IQS9151_3F_SWIPE_THRESHOLD, 0, 1000);
 
@@ -231,6 +243,12 @@ static void iqs9151_apply_custom_settings(void) {
     cfg.tap_drag_2f_enable = read_bool_or(&iqs9151_s_2f_tap_drag_enable, cfg.tap_drag_2f_enable);
     cfg.tap_drag_2f_gap_ms =
         (uint16_t)read_int32_or(&iqs9151_s_2f_tap_drag_gap_ms, cfg.tap_drag_2f_gap_ms);
+    cfg.tap_drag_2f_lock_enable =
+        read_bool_or(&iqs9151_s_2f_drag_lock_enable, cfg.tap_drag_2f_lock_enable);
+    cfg.tap_drag_2f_lock_ms =
+        (uint16_t)read_int32_or(&iqs9151_s_2f_drag_lock_ms, cfg.tap_drag_2f_lock_ms);
+    cfg.tap_drag_2f_lock_timeout_ms =
+        (uint16_t)read_int32_or(&iqs9151_s_2f_drag_lock_timeout_ms, cfg.tap_drag_2f_lock_timeout_ms);
     cfg.scroll_v_enable = read_bool_or(&iqs9151_s_2f_scroll_v_enable, cfg.scroll_v_enable);
     cfg.scroll_h_enable = read_bool_or(&iqs9151_s_2f_scroll_h_enable, cfg.scroll_h_enable);
     cfg.scroll_start_move = read_int32_or(&iqs9151_s_2f_scroll_start_move, cfg.scroll_start_move);
@@ -250,6 +268,12 @@ static void iqs9151_apply_custom_settings(void) {
     cfg.tap_drag_3f_enable = read_bool_or(&iqs9151_s_3f_tap_drag_enable, cfg.tap_drag_3f_enable);
     cfg.tap_drag_3f_gap_ms =
         (uint16_t)read_int32_or(&iqs9151_s_3f_tap_drag_gap_ms, cfg.tap_drag_3f_gap_ms);
+    cfg.tap_drag_3f_lock_enable =
+        read_bool_or(&iqs9151_s_3f_drag_lock_enable, cfg.tap_drag_3f_lock_enable);
+    cfg.tap_drag_3f_lock_ms =
+        (uint16_t)read_int32_or(&iqs9151_s_3f_drag_lock_ms, cfg.tap_drag_3f_lock_ms);
+    cfg.tap_drag_3f_lock_timeout_ms =
+        (uint16_t)read_int32_or(&iqs9151_s_3f_drag_lock_timeout_ms, cfg.tap_drag_3f_lock_timeout_ms);
     cfg.swipe_3f_threshold =
         read_int32_or(&iqs9151_s_3f_swipe_threshold, cfg.swipe_3f_threshold);
 

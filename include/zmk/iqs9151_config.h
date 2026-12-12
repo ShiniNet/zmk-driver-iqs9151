@@ -54,6 +54,9 @@ struct iqs9151_runtime_config {
     int32_t tap_2f_move;
     bool tap_drag_2f_enable;
     uint16_t tap_drag_2f_gap_ms;
+    bool tap_drag_2f_lock_enable;
+    uint16_t tap_drag_2f_lock_ms;
+    uint16_t tap_drag_2f_lock_timeout_ms;
     bool scroll_v_enable;
     bool scroll_h_enable;
     int32_t scroll_start_move;
@@ -69,6 +72,9 @@ struct iqs9151_runtime_config {
     int32_t tap_3f_move;
     bool tap_drag_3f_enable;
     uint16_t tap_drag_3f_gap_ms;
+    bool tap_drag_3f_lock_enable;
+    uint16_t tap_drag_3f_lock_ms;
+    uint16_t tap_drag_3f_lock_timeout_ms;
     int32_t swipe_3f_threshold;
 };
 

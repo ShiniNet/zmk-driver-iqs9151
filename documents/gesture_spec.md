@@ -45,7 +45,7 @@
     (`CONFIG_INPUT_IQS9151_1F_TAPDRAG_GAP_MAX_MS`)
   - `ONE_FINGER_TAPDRAG_LOCK_ENABLE = n`
     (`CONFIG_INPUT_IQS9151_1F_TAPDRAG_LOCK_ENABLE`)
-  - `ONE_FINGER_TAPDRAG_LOCK_MS = 500`
+  - `ONE_FINGER_TAPDRAG_LOCK_MS = 1000`
     (`CONFIG_INPUT_IQS9151_1F_TAPDRAG_LOCK_MS`)
   - `ONE_FINGER_TAPDRAG_LOCK_TIMEOUT_MS = 0`
     (`CONFIG_INPUT_IQS9151_1F_TAPDRAG_LOCK_TIMEOUT_MS`, `0`=無効)
@@ -56,6 +56,12 @@
     (`CONFIG_INPUT_IQS9151_2F_TAPDRAG_GAP_MAX_MS`)
   - `TWO_FINGER_TAPDRAG_GAP_MAX_MS = 200`
     (`CONFIG_INPUT_IQS9151_2F_TAPDRAG_GAP_MAX_MS`)
+  - `TWO_FINGER_TAPDRAG_LOCK_ENABLE = n`
+    (`CONFIG_INPUT_IQS9151_2F_TAPDRAG_LOCK_ENABLE`)
+  - `TWO_FINGER_TAPDRAG_LOCK_MS = 1000`
+    (`CONFIG_INPUT_IQS9151_2F_TAPDRAG_LOCK_MS`)
+  - `TWO_FINGER_TAPDRAG_LOCK_TIMEOUT_MS = 0`
+    (`CONFIG_INPUT_IQS9151_2F_TAPDRAG_LOCK_TIMEOUT_MS`, `0`=無効)
   - `TWO_FINGER_SCROLL_START_MOVE = 50` (`CONFIG_INPUT_IQS9151_2F_SCROLL_START_MOVE`)
   - `TWO_FINGER_SCROLL_SNAP_ENABLE = n` (`CONFIG_INPUT_IQS9151_2F_SCROLL_SNAP_ENABLE`)
   - `TWO_FINGER_SCROLL_SNAP_ANGLE = 20` (`CONFIG_INPUT_IQS9151_2F_SCROLL_SNAP_ANGLE`, `1..45` deg)
@@ -70,6 +76,12 @@
     (`CONFIG_INPUT_IQS9151_3F_TAPDRAG_GAP_MAX_MS`)
   - `THREE_FINGER_TAPDRAG_GAP_MAX_MS = 230`
     (`CONFIG_INPUT_IQS9151_3F_TAPDRAG_GAP_MAX_MS`)
+  - `THREE_FINGER_TAPDRAG_LOCK_ENABLE = n`
+    (`CONFIG_INPUT_IQS9151_3F_TAPDRAG_LOCK_ENABLE`)
+  - `THREE_FINGER_TAPDRAG_LOCK_MS = 1000`
+    (`CONFIG_INPUT_IQS9151_3F_TAPDRAG_LOCK_MS`)
+  - `THREE_FINGER_TAPDRAG_LOCK_TIMEOUT_MS = 0`
+    (`CONFIG_INPUT_IQS9151_3F_TAPDRAG_LOCK_TIMEOUT_MS`, `0`=無効)
   - `THREE_FINGER_RELEASE_PENDING_MAX_MS = 150` (固定)
   - `THREE_FINGER_ONE_LEAD_MAX_MS = 120` (固定)
   - `THREE_FINGER_TWO_LEAD_MAX_MS = 120` (固定)
@@ -160,7 +172,11 @@
   - 2回目Touch継続:
     - 上記Tap条件を外れた場合は Drag扱いとして `INPUT_BTN_1` press を維持
     - Drag中に `2->1` へ遷移した場合も hold は維持し、1F相対移動は `REL_X/Y` として送出
-    - 全指離し (`finger_count==0`) で `INPUT_BTN_1` release
+    - 通常（ドラッグロック未発動時）は全指離し (`finger_count==0`) で `INPUT_BTN_1` release
+  - 2F TapDrag ロック（`CONFIG_INPUT_IQS9151_2F_TAPDRAG_LOCK_ENABLE=y` / `2f_drag_lock_enable=true`）:
+    - 発動条件: 2回目2Fタッチ開始から全指離しまでの通算時間（途中の `2->1` ドラッグ時間を含む）が `2f_drag_lock_ms` ms 以上
+    - 発動中: `INPUT_BTN_1` press を維持し、1F移動・カーソル慣性・2Fスクロール等を利用可能
+    - 解除条件: 1〜3Fタップ（クリック抑止）・`2f_drag_lock_timeout_ms` 無操作タイムアウト・`SHOW_RESET`
 - 2F Scroll:
   - 開始: `mode==NONE` かつ
     `max(abs(centroid_dx), abs(centroid_dy)) >= TWO_FINGER_SCROLL_START_MOVE`
@@ -229,7 +245,11 @@
   - 2回目Touch継続:
     - 上記Tap条件を外れた場合は Drag扱いとして `INPUT_BTN_2` press を維持
     - Drag中に `3->1` へ遷移した場合も hold は維持し、1F相対移動は `REL_X/Y` として送出
-    - 全指離し (`finger_count==0`) で `INPUT_BTN_2` release
+    - 通常（ドラッグロック未発動時）は全指離し (`finger_count==0`) で `INPUT_BTN_2` release
+  - 3F TapDrag ロック（`CONFIG_INPUT_IQS9151_3F_TAPDRAG_LOCK_ENABLE=y` / `3f_drag_lock_enable=true`）:
+    - 発動条件: 2回目3Fタッチ開始から全指離しまでの通算時間（途中の `3->2` / `3->1` ドラッグ時間を含む）が `3f_drag_lock_ms` ms 以上
+    - 発動中: `INPUT_BTN_2` press を維持し、1F移動・カーソル慣性・2Fスクロール等を利用可能
+    - 解除条件: 1〜3Fタップ（クリック抑止）・`3f_drag_lock_timeout_ms` 無操作タイムアウト・`SHOW_RESET`
 - 3F Swipe:
   - 1回目3F接触中のみ判定（2回目監視中は無効）
   - 条件: `abs(dx)` または `abs(dy)` が
@@ -316,6 +336,6 @@
 - 2026-04-09: 2F scroll inertia の停止条件に新規 1F 接触 (`0->1`) を追加
   - scroll inertia 動作中に新しい 1F タッチが始まった場合は inertia を停止する
   - 既存の `2->1->0` tail 抑止仕様とは独立で、tail の `2->1` は停止条件に含めない
-- 2026-12-12: 1F TapDrag ロック（ドラッグ保持）機能を追加
-  - 2回目タッチ開始から移動の有無を問わず `1f_drag_lock_ms` 以上継続で `INPUT_BTN_0` をロック保持
-  - ロック中も 1F カーソル慣性・2F スクロール等を利用可能とし、1〜3F タップ（クリック抑止）または無操作タイムアウト（`1f_drag_lock_timeout_ms`）で解除
+- 2026-12-12: 1F/2F/3F TapDrag ロック（ドラッグ保持）機能を追加・横並び化
+  - 2回目タッチ開始から全指離しまでの通算時間（2F/3F の `2->1` / `3->2` / `3->1` ドラッグ時間を含む）が `*_drag_lock_ms`（既定 `1000ms`）以上で `INPUT_BTN_0/1/2` をロック保持
+  - ロック中も 1F カーソル慣性・2F スクロール等を利用可能とし、1〜3F タップ（クリック抑止）または無操作タイムアウト（`*_drag_lock_timeout_ms`）で解除

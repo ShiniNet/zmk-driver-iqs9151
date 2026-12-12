@@ -103,6 +103,9 @@ static const struct iqs9151_runtime_config iqs9151_default_rt_cfg = {
     .tap_2f_move = CONFIG_INPUT_IQS9151_2F_TAP_MOVE,
     .tap_drag_2f_enable = IS_ENABLED(CONFIG_INPUT_IQS9151_2F_PRESSHOLD_ENABLE),
     .tap_drag_2f_gap_ms = CONFIG_INPUT_IQS9151_2F_TAPDRAG_GAP_MAX_MS,
+    .tap_drag_2f_lock_enable = IS_ENABLED(CONFIG_INPUT_IQS9151_2F_TAPDRAG_LOCK_ENABLE),
+    .tap_drag_2f_lock_ms = CONFIG_INPUT_IQS9151_2F_TAPDRAG_LOCK_MS,
+    .tap_drag_2f_lock_timeout_ms = CONFIG_INPUT_IQS9151_2F_TAPDRAG_LOCK_TIMEOUT_MS,
     .scroll_v_enable = IS_ENABLED(CONFIG_INPUT_IQS9151_SCROLL_Y_ENABLE),
     .scroll_h_enable = IS_ENABLED(CONFIG_INPUT_IQS9151_SCROLL_X_ENABLE),
     .scroll_start_move = CONFIG_INPUT_IQS9151_2F_SCROLL_START_MOVE,
@@ -116,6 +119,9 @@ static const struct iqs9151_runtime_config iqs9151_default_rt_cfg = {
     .tap_3f_move = CONFIG_INPUT_IQS9151_3F_TAP_MOVE,
     .tap_drag_3f_enable = IS_ENABLED(CONFIG_INPUT_IQS9151_3F_PRESSHOLD_ENABLE),
     .tap_drag_3f_gap_ms = CONFIG_INPUT_IQS9151_3F_TAPDRAG_GAP_MAX_MS,
+    .tap_drag_3f_lock_enable = IS_ENABLED(CONFIG_INPUT_IQS9151_3F_TAPDRAG_LOCK_ENABLE),
+    .tap_drag_3f_lock_ms = CONFIG_INPUT_IQS9151_3F_TAPDRAG_LOCK_MS,
+    .tap_drag_3f_lock_timeout_ms = CONFIG_INPUT_IQS9151_3F_TAPDRAG_LOCK_TIMEOUT_MS,
     .swipe_3f_threshold = CONFIG_INPUT_IQS9151_3F_SWIPE_THRESHOLD,
 };
 
@@ -152,6 +158,9 @@ static struct iqs9151_runtime_config iqs9151_rt_cfg = {
     .tap_2f_move = CONFIG_INPUT_IQS9151_2F_TAP_MOVE,
     .tap_drag_2f_enable = IS_ENABLED(CONFIG_INPUT_IQS9151_2F_PRESSHOLD_ENABLE),
     .tap_drag_2f_gap_ms = CONFIG_INPUT_IQS9151_2F_TAPDRAG_GAP_MAX_MS,
+    .tap_drag_2f_lock_enable = IS_ENABLED(CONFIG_INPUT_IQS9151_2F_TAPDRAG_LOCK_ENABLE),
+    .tap_drag_2f_lock_ms = CONFIG_INPUT_IQS9151_2F_TAPDRAG_LOCK_MS,
+    .tap_drag_2f_lock_timeout_ms = CONFIG_INPUT_IQS9151_2F_TAPDRAG_LOCK_TIMEOUT_MS,
     .scroll_v_enable = IS_ENABLED(CONFIG_INPUT_IQS9151_SCROLL_Y_ENABLE),
     .scroll_h_enable = IS_ENABLED(CONFIG_INPUT_IQS9151_SCROLL_X_ENABLE),
     .scroll_start_move = CONFIG_INPUT_IQS9151_2F_SCROLL_START_MOVE,
@@ -165,6 +174,9 @@ static struct iqs9151_runtime_config iqs9151_rt_cfg = {
     .tap_3f_move = CONFIG_INPUT_IQS9151_3F_TAP_MOVE,
     .tap_drag_3f_enable = IS_ENABLED(CONFIG_INPUT_IQS9151_3F_PRESSHOLD_ENABLE),
     .tap_drag_3f_gap_ms = CONFIG_INPUT_IQS9151_3F_TAPDRAG_GAP_MAX_MS,
+    .tap_drag_3f_lock_enable = IS_ENABLED(CONFIG_INPUT_IQS9151_3F_TAPDRAG_LOCK_ENABLE),
+    .tap_drag_3f_lock_ms = CONFIG_INPUT_IQS9151_3F_TAPDRAG_LOCK_MS,
+    .tap_drag_3f_lock_timeout_ms = CONFIG_INPUT_IQS9151_3F_TAPDRAG_LOCK_TIMEOUT_MS,
     .swipe_3f_threshold = CONFIG_INPUT_IQS9151_3F_SWIPE_THRESHOLD,
 };
 
@@ -307,7 +319,7 @@ struct iqs9151_data {
     struct gpio_callback gpio_cb;
     struct k_work work;
     struct k_work_delayable one_finger_click_work;
-    struct k_work_delayable one_finger_drag_lock_timeout_work;
+    struct k_work_delayable drag_lock_timeout_work;
     struct k_work_delayable two_finger_click_work;
     struct k_work_delayable three_finger_click_work;
     struct k_work_delayable inertia_scroll_work;
@@ -324,7 +336,7 @@ struct iqs9151_data {
     struct iqs9151_two_finger_state two_finger;
     bool one_finger_click_pending;
     int64_t one_finger_click_pending_ms;
-    bool one_finger_drag_locked;
+    uint16_t drag_lock_button;
     bool two_finger_click_pending;
     int64_t two_finger_click_pending_ms;
     bool three_finger_click_pending;
@@ -1187,13 +1199,31 @@ static void iqs9151_inertia_cancel(struct iqs9151_inertia_state *state,
     k_work_cancel_delayable(work);
 }
 
-static void iqs9151_clear_one_finger_drag_lock(struct iqs9151_data *data) {
-    data->one_finger_drag_locked = false;
-    (void)k_work_cancel_delayable(&data->one_finger_drag_lock_timeout_work);
+static bool iqs9151_is_drag_locked(const struct iqs9151_data *data) {
+    return data->drag_lock_button != 0U;
+}
+
+static uint16_t iqs9151_drag_lock_timeout_ms(const struct iqs9151_data *data,
+                                             const struct iqs9151_runtime_config *rt) {
+    switch (data->drag_lock_button) {
+    case INPUT_BTN_0:
+        return rt->tap_drag_1f_lock_timeout_ms;
+    case INPUT_BTN_1:
+        return rt->tap_drag_2f_lock_timeout_ms;
+    case INPUT_BTN_2:
+        return rt->tap_drag_3f_lock_timeout_ms;
+    default:
+        return 0U;
+    }
+}
+
+static void iqs9151_clear_drag_lock(struct iqs9151_data *data) {
+    data->drag_lock_button = 0U;
+    (void)k_work_cancel_delayable(&data->drag_lock_timeout_work);
 }
 
 static void iqs9151_release_hold(struct iqs9151_data *data, const struct device *dev) {
-    iqs9151_clear_one_finger_drag_lock(data);
+    iqs9151_clear_drag_lock(data);
     if (data->hold_button == 0U) {
         return;
     }
@@ -1209,21 +1239,21 @@ static void iqs9151_release_drag_lock(struct iqs9151_data *data, const struct de
 
 static void iqs9151_update_drag_lock_timeout(struct iqs9151_data *data,
                                              uint8_t finger_count) {
-    if (!data->one_finger_drag_locked) {
-        (void)k_work_cancel_delayable(&data->one_finger_drag_lock_timeout_work);
+    if (!iqs9151_is_drag_locked(data)) {
+        (void)k_work_cancel_delayable(&data->drag_lock_timeout_work);
         return;
     }
 
     struct iqs9151_runtime_config rt;
     iqs9151_get_runtime_config(&rt);
+    const uint16_t timeout_ms = iqs9151_drag_lock_timeout_ms(data, &rt);
     if (finger_count > 0U || data->inertia_cursor.active ||
-        data->inertia_scroll.active || rt.tap_drag_1f_lock_timeout_ms == 0U) {
-        (void)k_work_cancel_delayable(&data->one_finger_drag_lock_timeout_work);
+        data->inertia_scroll.active || timeout_ms == 0U) {
+        (void)k_work_cancel_delayable(&data->drag_lock_timeout_work);
         return;
     }
 
-    k_work_reschedule(&data->one_finger_drag_lock_timeout_work,
-                      K_MSEC(rt.tap_drag_1f_lock_timeout_ms));
+    k_work_reschedule(&data->drag_lock_timeout_work, K_MSEC(timeout_ms));
 }
 
 static void iqs9151_clear_one_finger_click_pending(struct iqs9151_data *data) {
@@ -1482,9 +1512,9 @@ static bool iqs9151_one_finger_update(struct iqs9151_data *data,
         }
         if (rt.tap_drag_1f_lock_enable && state->tapdrag_second_touch &&
             state->hold_sent && data->hold_button == INPUT_BTN_0 &&
-            !data->one_finger_drag_locked &&
+            data->drag_lock_button == 0U &&
             elapsed_ms >= rt.tap_drag_1f_lock_ms) {
-            data->one_finger_drag_locked = true;
+            data->drag_lock_button = INPUT_BTN_0;
         }
         return false;
     }
@@ -1492,7 +1522,7 @@ static bool iqs9151_one_finger_update(struct iqs9151_data *data,
     if (state->tapdrag_second_touch) {
         const int64_t elapsed_ms = now_ms - state->down_ms;
         const bool lock_triggered =
-            data->one_finger_drag_locked ||
+            (data->drag_lock_button == INPUT_BTN_0) ||
             (rt.tap_drag_1f_lock_enable && state->hold_sent &&
              elapsed_ms >= rt.tap_drag_1f_lock_ms);
         const bool second_tap_detected =
@@ -1504,7 +1534,7 @@ static bool iqs9151_one_finger_update(struct iqs9151_data *data,
             iqs9151_abs32(state->dy) <= rt.tap_1f_move;
 
         if (lock_triggered && state->hold_sent && data->hold_button == INPUT_BTN_0) {
-            data->one_finger_drag_locked = true;
+            data->drag_lock_button = INPUT_BTN_0;
             iqs9151_one_finger_reset(state);
             return false;
         }
@@ -1521,14 +1551,14 @@ static bool iqs9151_one_finger_update(struct iqs9151_data *data,
     }
 
     if (frame->finger_count == 0U && state->tap_candidate &&
-        (rt.tap_1f_enable || data->one_finger_drag_locked)) {
+        (rt.tap_1f_enable || iqs9151_is_drag_locked(data))) {
         const int64_t elapsed_ms = now_ms - state->down_ms;
 
         if (elapsed_ms <= rt.tap_1f_max_ms &&
             iqs9151_abs32(state->dx) <= rt.tap_1f_move &&
             iqs9151_abs32(state->dy) <= rt.tap_1f_move) {
             tap_detected = true;
-            if (data->one_finger_drag_locked) {
+            if (iqs9151_is_drag_locked(data)) {
                 iqs9151_release_drag_lock(data, dev);
                 released_from_hold = true;
                 tap_emitted = false;
@@ -1554,7 +1584,7 @@ static bool iqs9151_one_finger_update(struct iqs9151_data *data,
     return released_from_hold;
 }
 
-static void iqs9151_two_finger_update(struct iqs9151_data *data,
+static bool iqs9151_two_finger_update(struct iqs9151_data *data,
                                       const struct iqs9151_frame *frame,
                                       const struct iqs9151_frame *prev_frame,
                                       const struct device *dev,
@@ -1572,6 +1602,7 @@ static void iqs9151_two_finger_update(struct iqs9151_data *data,
     const bool have_xy = two_now &&
         iqs9151_get_finger1_xy(frame, prev_frame, &f1x, &f1y) &&
         iqs9151_get_finger2_xy(frame, prev_frame, &f2x, &f2y);
+    bool released_from_hold = false;
     bool tap_detected = false;
     bool tap_emitted = false;
 
@@ -1581,7 +1612,7 @@ static void iqs9151_two_finger_update(struct iqs9151_data *data,
         bool tapdrag_second_touch = false;
 
         if (!have_xy) {
-            return;
+            return false;
         }
         if (data->two_finger_click_pending) {
             const int64_t armed_elapsed_ms =
@@ -1621,7 +1652,7 @@ static void iqs9151_two_finger_update(struct iqs9151_data *data,
 
     if (!state->active) {
         data->two_finger_one_lead_valid = false;
-        return;
+        return false;
     }
 
     data->two_finger_one_lead_valid = false;
@@ -1669,7 +1700,13 @@ static void iqs9151_two_finger_update(struct iqs9151_data *data,
             state->hold_candidate = false;
         }
         if (state->tapdrag_second_touch) {
-            return;
+            if (rt.tap_drag_2f_lock_enable && state->hold_sent &&
+                data->hold_button == INPUT_BTN_1 &&
+                data->drag_lock_button == 0U &&
+                elapsed_ms >= rt.tap_drag_2f_lock_ms) {
+                data->drag_lock_button = INPUT_BTN_1;
+            }
+            return false;
         }
 
         if (state->mode == IQS9151_2F_MODE_NONE) {
@@ -1724,7 +1761,7 @@ static void iqs9151_two_finger_update(struct iqs9151_data *data,
             result->pinch_active = true;
             result->pinch_wheel = (int16_t)CLAMP(wheel, INT16_MIN, INT16_MAX);
         }
-        return;
+        return false;
     }
 
     if (state->mode == IQS9151_2F_MODE_SCROLL) {
@@ -1735,7 +1772,12 @@ static void iqs9151_two_finger_update(struct iqs9151_data *data,
 
     if (state->tapdrag_second_touch) {
         const int64_t elapsed_ms = now_ms - state->down_ms;
+        const bool lock_triggered =
+            (data->drag_lock_button == INPUT_BTN_1) ||
+            (rt.tap_drag_2f_lock_enable && state->hold_sent &&
+             elapsed_ms >= rt.tap_drag_2f_lock_ms);
         const bool second_tap_detected =
+            !lock_triggered &&
             (frame->finger_count == 0U) &&
             state->hold_candidate &&
             elapsed_ms <= rt.tap_2f_max_ms &&
@@ -1744,10 +1786,20 @@ static void iqs9151_two_finger_update(struct iqs9151_data *data,
             iqs9151_abs32(state->distance_delta) <= rt.tap_2f_move;
 
         if (frame->finger_count > 0U) {
+            if (lock_triggered && state->hold_sent && data->hold_button == INPUT_BTN_1) {
+                data->drag_lock_button = INPUT_BTN_1;
+            }
             state->hold_candidate = false;
-            return;
+            return false;
         }
 
+        if (lock_triggered && state->hold_sent && data->hold_button == INPUT_BTN_1) {
+            data->drag_lock_button = INPUT_BTN_1;
+            iqs9151_two_finger_reset(state);
+            return false;
+        }
+
+        released_from_hold = state->hold_sent;
         if (state->hold_sent) {
             iqs9151_release_hold(data, dev);
         }
@@ -1756,7 +1808,7 @@ static void iqs9151_two_finger_update(struct iqs9151_data *data,
         }
 
         iqs9151_two_finger_reset(state);
-        return;
+        return released_from_hold;
     }
 
     if (state->release_pending) {
@@ -1764,7 +1816,7 @@ static void iqs9151_two_finger_update(struct iqs9151_data *data,
 
         if (frame->finger_count == 1U &&
             pending_ms <= TWO_FINGER_RELEASE_PENDING_MAX_MS) {
-            return;
+            return false;
         }
 
         if (frame->finger_count == 0U &&
@@ -1776,8 +1828,9 @@ static void iqs9151_two_finger_update(struct iqs9151_data *data,
         }
 
         if (tap_detected) {
-            if (data->one_finger_drag_locked) {
+            if (iqs9151_is_drag_locked(data)) {
                 iqs9151_release_drag_lock(data, dev);
+                released_from_hold = true;
                 tap_emitted = false;
             } else if (rt.tap_drag_2f_enable) {
                 tap_emitted = iqs9151_emit_hold_press(data, dev, INPUT_BTN_1);
@@ -1795,12 +1848,12 @@ static void iqs9151_two_finger_update(struct iqs9151_data *data,
         }
 
         iqs9151_two_finger_reset(state);
-        return;
+        return released_from_hold;
     }
 
     if (!state->hold_sent &&
         state->mode == IQS9151_2F_MODE_NONE && state->tap_candidate &&
-        (rt.tap_2f_enable || data->one_finger_drag_locked)) {
+        (rt.tap_2f_enable || iqs9151_is_drag_locked(data))) {
         const int64_t elapsed_ms = now_ms - state->down_ms;
 
         if (frame->finger_count == 1U &&
@@ -1810,7 +1863,7 @@ static void iqs9151_two_finger_update(struct iqs9151_data *data,
             iqs9151_abs32(state->distance_delta) <= rt.tap_2f_move) {
             state->release_pending = true;
             state->release_pending_ms = now_ms;
-            return;
+            return false;
         }
 
         if (frame->finger_count == 0U &&
@@ -1823,8 +1876,9 @@ static void iqs9151_two_finger_update(struct iqs9151_data *data,
     }
 
     if (tap_detected) {
-        if (data->one_finger_drag_locked) {
+        if (iqs9151_is_drag_locked(data)) {
             iqs9151_release_drag_lock(data, dev);
+            released_from_hold = true;
             tap_emitted = false;
         } else if (rt.tap_drag_2f_enable) {
             tap_emitted = iqs9151_emit_hold_press(data, dev, INPUT_BTN_1);
@@ -1842,6 +1896,7 @@ static void iqs9151_two_finger_update(struct iqs9151_data *data,
     }
 
     iqs9151_two_finger_reset(state);
+    return released_from_hold;
 }
 
 static void iqs9151_three_finger_reset(struct iqs9151_data *data) {
@@ -1871,6 +1926,7 @@ static bool iqs9151_three_finger_update(struct iqs9151_data *data,
     const bool one_lead_tap_candidate = data->three_finger_one_lead_valid;
     const bool two_lead_tap_candidate = data->three_finger_two_lead_valid;
     const int64_t now_ms = k_uptime_get();
+    bool released_from_hold = false;
     bool tap_detected = false;
     bool tap_emitted = false;
 
@@ -1959,7 +2015,13 @@ static bool iqs9151_three_finger_update(struct iqs9151_data *data,
             data->three_hold_candidate = false;
         }
         if (data->three_tapdrag_second_touch) {
-            return true;
+            if (rt.tap_drag_3f_lock_enable && data->three_hold_sent &&
+                data->hold_button == INPUT_BTN_2 &&
+                data->drag_lock_button == 0U &&
+                elapsed >= rt.tap_drag_3f_lock_ms) {
+                data->drag_lock_button = INPUT_BTN_2;
+            }
+            return false;
         }
 
         if (!data->three_swipe_sent && !data->three_hold_sent && rt.swipe_3f_threshold > 0) {
@@ -1969,22 +2031,27 @@ static bool iqs9151_three_finger_update(struct iqs9151_data *data,
                 iqs9151_report_key_event(dev, key, true, true, K_FOREVER);
                 iqs9151_report_key_event(dev, key, false, true, K_FOREVER);
                 data->three_swipe_sent = true;
-                return true;
+                return false;
             } else if (iqs9151_abs32(data->three_dy) >= rt.swipe_3f_threshold &&
                        iqs9151_abs32(data->three_dy) > iqs9151_abs32(data->three_dx)) {
                 const uint16_t key = (data->three_dy < 0) ? INPUT_BTN_5 : INPUT_BTN_6;
                 iqs9151_report_key_event(dev, key, true, true, K_FOREVER);
                 iqs9151_report_key_event(dev, key, false, true, K_FOREVER);
                 data->three_swipe_sent = true;
-                return true;
+                return false;
             }
         }
-        return true;
+        return false;
     }
 
     if (data->three_tapdrag_second_touch) {
         const int64_t elapsed = now_ms - data->three_down_ms;
+        const bool lock_triggered =
+            (data->drag_lock_button == INPUT_BTN_2) ||
+            (rt.tap_drag_3f_lock_enable && data->three_hold_sent &&
+             elapsed >= rt.tap_drag_3f_lock_ms);
         const bool second_tap_detected =
+            !lock_triggered &&
             (frame->finger_count == 0U) &&
             data->three_hold_candidate &&
             elapsed <= rt.tap_3f_max_ms &&
@@ -1992,10 +2059,20 @@ static bool iqs9151_three_finger_update(struct iqs9151_data *data,
             iqs9151_abs32(data->three_dy) <= rt.tap_3f_move;
 
         if (frame->finger_count > 0U) {
+            if (lock_triggered && data->three_hold_sent && data->hold_button == INPUT_BTN_2) {
+                data->drag_lock_button = INPUT_BTN_2;
+            }
             data->three_hold_candidate = false;
-            return true;
+            return false;
         }
 
+        if (lock_triggered && data->three_hold_sent && data->hold_button == INPUT_BTN_2) {
+            data->drag_lock_button = INPUT_BTN_2;
+            iqs9151_three_finger_reset(data);
+            return false;
+        }
+
+        released_from_hold = data->three_hold_sent;
         if (data->three_hold_sent) {
             iqs9151_release_hold(data, dev);
         }
@@ -2004,7 +2081,7 @@ static bool iqs9151_three_finger_update(struct iqs9151_data *data,
         }
 
         iqs9151_three_finger_reset(data);
-        return true;
+        return released_from_hold;
     }
 
     if (data->three_release_pending) {
@@ -2012,7 +2089,7 @@ static bool iqs9151_three_finger_update(struct iqs9151_data *data,
 
         if (frame->finger_count > 0U && frame->finger_count < 3U &&
             pending_ms <= THREE_FINGER_RELEASE_PENDING_MAX_MS) {
-            return true;
+            return false;
         }
 
         if (frame->finger_count == 0U &&
@@ -2028,8 +2105,9 @@ static bool iqs9151_three_finger_update(struct iqs9151_data *data,
         }
 
         if (tap_detected) {
-            if (data->one_finger_drag_locked) {
+            if (iqs9151_is_drag_locked(data)) {
                 iqs9151_release_drag_lock(data, dev);
+                released_from_hold = true;
                 tap_emitted = false;
             } else if (rt.tap_drag_3f_enable) {
                 tap_emitted = iqs9151_emit_hold_press(data, dev, INPUT_BTN_2);
@@ -2047,10 +2125,10 @@ static bool iqs9151_three_finger_update(struct iqs9151_data *data,
         }
 
         iqs9151_three_finger_reset(data);
-        return true;
+        return released_from_hold;
     }
 
-    if ((rt.tap_3f_enable || data->one_finger_drag_locked) &&
+    if ((rt.tap_3f_enable || iqs9151_is_drag_locked(data)) &&
         !data->three_hold_sent && !data->three_swipe_sent &&
         data->three_tap_candidate) {
         const int64_t elapsed = now_ms - data->three_down_ms;
@@ -2061,7 +2139,7 @@ static bool iqs9151_three_finger_update(struct iqs9151_data *data,
             iqs9151_abs32(data->three_dy) <= rt.tap_3f_move) {
             data->three_release_pending = true;
             data->three_release_pending_ms = now_ms;
-            return true;
+            return false;
         }
 
         if (frame->finger_count == 0U &&
@@ -2073,8 +2151,9 @@ static bool iqs9151_three_finger_update(struct iqs9151_data *data,
     }
 
     if (tap_detected) {
-        if (data->one_finger_drag_locked) {
+        if (iqs9151_is_drag_locked(data)) {
             iqs9151_release_drag_lock(data, dev);
+            released_from_hold = true;
             tap_emitted = false;
         } else if (rt.tap_drag_3f_enable) {
             tap_emitted = iqs9151_emit_hold_press(data, dev, INPUT_BTN_2);
@@ -2092,7 +2171,7 @@ static bool iqs9151_three_finger_update(struct iqs9151_data *data,
     }
 
     iqs9151_three_finger_reset(data);
-    return true;
+    return released_from_hold;
 }
 
 static void iqs9151_reset_gesture_states(struct iqs9151_data *data,
@@ -2107,12 +2186,12 @@ static void iqs9151_reset_gesture_states(struct iqs9151_data *data,
 
     iqs9151_one_finger_reset(&data->one_finger);
     iqs9151_two_finger_reset(&data->two_finger);
-    iqs9151_clear_one_finger_drag_lock(data);
+    iqs9151_clear_drag_lock(data);
     iqs9151_clear_one_finger_click_pending(data);
     iqs9151_clear_two_finger_click_pending(data);
     iqs9151_clear_three_finger_click_pending(data);
     (void)k_work_cancel_delayable(&data->one_finger_click_work);
-    (void)k_work_cancel_delayable(&data->one_finger_drag_lock_timeout_work);
+    (void)k_work_cancel_delayable(&data->drag_lock_timeout_work);
     (void)k_work_cancel_delayable(&data->two_finger_click_work);
     (void)k_work_cancel_delayable(&data->three_finger_click_work);
     data->two_finger_one_lead_valid = false;
@@ -2316,12 +2395,12 @@ static void iqs9151_one_finger_click_work_cb(struct k_work *work) {
     }
 }
 
-static void iqs9151_one_finger_drag_lock_timeout_work_cb(struct k_work *work) {
+static void iqs9151_drag_lock_timeout_work_cb(struct k_work *work) {
     struct k_work_delayable *dwork = k_work_delayable_from_work(work);
     struct iqs9151_data *data =
-        CONTAINER_OF(dwork, struct iqs9151_data, one_finger_drag_lock_timeout_work);
+        CONTAINER_OF(dwork, struct iqs9151_data, drag_lock_timeout_work);
 
-    if (!data->one_finger_drag_locked) {
+    if (!iqs9151_is_drag_locked(data)) {
         return;
     }
 
@@ -2451,10 +2530,10 @@ static bool iqs9151_update_gesture_sessions(struct iqs9151_data *data,
             iqs9151_abs32(data->one_finger.dy) <= rt.tap_1f_move;
         if (data->one_finger.hold_sent) {
             const bool lock_triggered =
-                data->one_finger_drag_locked ||
+                (data->drag_lock_button == INPUT_BTN_0) ||
                 (rt.tap_drag_1f_lock_enable && elapsed_ms >= rt.tap_drag_1f_lock_ms);
             if (lock_triggered && data->hold_button == INPUT_BTN_0) {
-                data->one_finger_drag_locked = true;
+                data->drag_lock_button = INPUT_BTN_0;
             } else {
                 iqs9151_release_hold(data, dev);
                 released_from_hold = true;
@@ -2483,8 +2562,15 @@ static bool iqs9151_update_gesture_sessions(struct iqs9151_data *data,
             two_result->pinch_ended = true;
         }
         if (data->two_finger.hold_sent) {
-            iqs9151_release_hold(data, dev);
-            released_from_hold = true;
+            const bool lock_triggered =
+                (data->drag_lock_button == INPUT_BTN_1) ||
+                (rt.tap_drag_2f_lock_enable && elapsed_ms >= rt.tap_drag_2f_lock_ms);
+            if (lock_triggered && data->hold_button == INPUT_BTN_1) {
+                data->drag_lock_button = INPUT_BTN_1;
+            } else {
+                iqs9151_release_hold(data, dev);
+                released_from_hold = true;
+            }
         }
 
         iqs9151_two_finger_reset(&data->two_finger);
@@ -2504,10 +2590,10 @@ static bool iqs9151_update_gesture_sessions(struct iqs9151_data *data,
             iqs9151_abs32(data->one_finger.dy) <= rt.tap_1f_move;
         if (data->one_finger.hold_sent) {
             const bool lock_triggered =
-                data->one_finger_drag_locked ||
+                (data->drag_lock_button == INPUT_BTN_0) ||
                 (rt.tap_drag_1f_lock_enable && elapsed_ms >= rt.tap_drag_1f_lock_ms);
             if (lock_triggered && data->hold_button == INPUT_BTN_0) {
-                data->one_finger_drag_locked = true;
+                data->drag_lock_button = INPUT_BTN_0;
             } else {
                 iqs9151_release_hold(data, dev);
                 released_from_hold = true;
@@ -2519,30 +2605,33 @@ static bool iqs9151_update_gesture_sessions(struct iqs9151_data *data,
     }
 
     if (frame->finger_count != 1U && data->one_finger.active) {
-        released_from_hold = iqs9151_one_finger_update(data, frame, prev_frame, dev);
+        released_from_hold |= iqs9151_one_finger_update(data, frame, prev_frame, dev);
     }
     if (frame->finger_count != 2U && data->two_finger.active) {
-        iqs9151_two_finger_update(data, frame, prev_frame, dev, two_result);
+        released_from_hold |= iqs9151_two_finger_update(data, frame, prev_frame, dev, two_result);
     }
     if (frame->finger_count != 3U && data->three_active) {
-        (void)iqs9151_three_finger_update(data, frame, prev_frame, dev);
+        released_from_hold |= iqs9151_three_finger_update(data, frame, prev_frame, dev);
     }
 
     switch (frame->finger_count) {
     case 1U:
-        if (!(data->two_finger.active && data->two_finger.release_pending)) {
-            if (!(data->three_active && data->three_release_pending)) {
-                released_from_hold = iqs9151_one_finger_update(data, frame, prev_frame, dev);
+        if (!(data->two_finger.active &&
+              (data->two_finger.release_pending || data->two_finger.tapdrag_second_touch))) {
+            if (!(data->three_active &&
+                  (data->three_release_pending || data->three_tapdrag_second_touch))) {
+                released_from_hold |= iqs9151_one_finger_update(data, frame, prev_frame, dev);
             }
         }
         break;
     case 2U:
-        if (!(data->three_active && data->three_release_pending)) {
-            iqs9151_two_finger_update(data, frame, prev_frame, dev, two_result);
+        if (!(data->three_active &&
+              (data->three_release_pending || data->three_tapdrag_second_touch))) {
+            released_from_hold |= iqs9151_two_finger_update(data, frame, prev_frame, dev, two_result);
         }
         break;
     case 3U:
-        (void)iqs9151_three_finger_update(data, frame, prev_frame, dev);
+        released_from_hold |= iqs9151_three_finger_update(data, frame, prev_frame, dev);
         break;
     default:
         break;
@@ -2594,7 +2683,7 @@ static void iqs9151_update_inertia_ema(struct iqs9151_data *data,
         iqs9151_motion_history_reset(&data->cursor_motion_history);
     } else {
         if (finger1_started) {
-            if (data->one_finger_drag_locked) {
+            if (iqs9151_is_drag_locked(data)) {
                 iqs9151_inertia_cancel(&data->inertia_cursor, &data->inertia_cursor_work);
             }
             iqs9151_ema_reset(&data->cursor_ema_x_fp, &data->cursor_ema_y_fp);
@@ -2692,15 +2781,19 @@ static void iqs9151_process_frame(struct iqs9151_data *data,
 
     if (frame->finger_count == 3U || data->three_active) {
         iqs9151_inertia_cancel(&data->inertia_scroll, &data->inertia_scroll_work);
-        iqs9151_inertia_cancel(&data->inertia_cursor, &data->inertia_cursor_work);
         iqs9151_ema_reset(&data->scroll_ema_x_fp, &data->scroll_ema_y_fp);
-        iqs9151_ema_reset(&data->cursor_ema_x_fp, &data->cursor_ema_y_fp);
         iqs9151_motion_history_reset(&data->scroll_motion_history);
-        iqs9151_motion_history_reset(&data->cursor_motion_history);
+        if (frame->finger_count == 3U || !iqs9151_is_drag_locked(data)) {
+            iqs9151_inertia_cancel(&data->inertia_cursor, &data->inertia_cursor_work);
+            iqs9151_ema_reset(&data->cursor_ema_x_fp, &data->cursor_ema_y_fp);
+            iqs9151_motion_history_reset(&data->cursor_motion_history);
+        }
     }
 
-    if (data->one_finger.active && data->one_finger.hold_sent &&
-        !data->one_finger_drag_locked) {
+    if (!iqs9151_is_drag_locked(data) &&
+        ((data->one_finger.active && data->one_finger.hold_sent) ||
+         (data->two_finger.active && data->two_finger.hold_sent) ||
+         (data->three_active && data->three_hold_sent))) {
         iqs9151_inertia_cancel(&data->inertia_cursor, &data->inertia_cursor_work);
         iqs9151_motion_history_reset(&data->cursor_motion_history);
     }
@@ -3095,8 +3188,8 @@ static int iqs9151_init(const struct device *dev) {
     // Setup IRQ Call Back
     k_work_init(&data->work, iqs9151_work_cb);
     k_work_init_delayable(&data->one_finger_click_work, iqs9151_one_finger_click_work_cb);
-    k_work_init_delayable(&data->one_finger_drag_lock_timeout_work,
-                          iqs9151_one_finger_drag_lock_timeout_work_cb);
+    k_work_init_delayable(&data->drag_lock_timeout_work,
+                          iqs9151_drag_lock_timeout_work_cb);
     k_work_init_delayable(&data->two_finger_click_work, iqs9151_two_finger_click_work_cb);
     k_work_init_delayable(&data->three_finger_click_work, iqs9151_three_finger_click_work_cb);
     k_work_init_delayable(&data->inertia_scroll_work, iqs9151_inertia_scroll_work_cb);
@@ -3109,7 +3202,7 @@ static int iqs9151_init(const struct device *dev) {
     iqs9151_motion_history_reset(&data->cursor_motion_history);
     iqs9151_one_finger_reset(&data->one_finger);
     iqs9151_two_finger_reset(&data->two_finger);
-    iqs9151_clear_one_finger_drag_lock(data);
+    iqs9151_clear_drag_lock(data);
     iqs9151_clear_one_finger_click_pending(data);
     iqs9151_clear_two_finger_click_pending(data);
     iqs9151_clear_three_finger_click_pending(data);
@@ -3156,8 +3249,8 @@ void iqs9151_test_context_init(void *ctx, const struct device *dev) {
     data->dev = dev;
     k_work_init(&data->work, iqs9151_work_cb);
     k_work_init_delayable(&data->one_finger_click_work, iqs9151_one_finger_click_work_cb);
-    k_work_init_delayable(&data->one_finger_drag_lock_timeout_work,
-                          iqs9151_one_finger_drag_lock_timeout_work_cb);
+    k_work_init_delayable(&data->drag_lock_timeout_work,
+                          iqs9151_drag_lock_timeout_work_cb);
     k_work_init_delayable(&data->two_finger_click_work, iqs9151_two_finger_click_work_cb);
     k_work_init_delayable(&data->three_finger_click_work, iqs9151_three_finger_click_work_cb);
     k_work_init_delayable(&data->inertia_scroll_work, iqs9151_inertia_scroll_work_cb);
@@ -3170,7 +3263,7 @@ void iqs9151_test_context_init(void *ctx, const struct device *dev) {
     iqs9151_motion_history_reset(&data->cursor_motion_history);
     iqs9151_one_finger_reset(&data->one_finger);
     iqs9151_two_finger_reset(&data->two_finger);
-    iqs9151_clear_one_finger_drag_lock(data);
+    iqs9151_clear_drag_lock(data);
     iqs9151_clear_one_finger_click_pending(data);
     iqs9151_clear_two_finger_click_pending(data);
     iqs9151_clear_three_finger_click_pending(data);
@@ -3187,7 +3280,7 @@ void iqs9151_test_cancel_pending_work(void *ctx) {
     struct iqs9151_data *data = (struct iqs9151_data *)ctx;
 
     (void)k_work_cancel_delayable(&data->one_finger_click_work);
-    (void)k_work_cancel_delayable(&data->one_finger_drag_lock_timeout_work);
+    (void)k_work_cancel_delayable(&data->drag_lock_timeout_work);
     (void)k_work_cancel_delayable(&data->two_finger_click_work);
     (void)k_work_cancel_delayable(&data->three_finger_click_work);
     (void)k_work_cancel_delayable(&data->inertia_scroll_work);
@@ -3225,10 +3318,16 @@ uint16_t iqs9151_test_hold_button(const void *ctx) {
     return data->hold_button;
 }
 
+uint16_t iqs9151_test_drag_lock_button(const void *ctx) {
+    const struct iqs9151_data *data = (const struct iqs9151_data *)ctx;
+
+    return data->drag_lock_button;
+}
+
 bool iqs9151_test_one_finger_drag_locked(const void *ctx) {
     const struct iqs9151_data *data = (const struct iqs9151_data *)ctx;
 
-    return data->one_finger_drag_locked;
+    return data->drag_lock_button == INPUT_BTN_0;
 }
 
 void iqs9151_test_force_hold_button(void *ctx, uint16_t button) {
