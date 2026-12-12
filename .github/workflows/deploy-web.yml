@@ -2,7 +2,7 @@ name: Deploy IQS9151 Trackpad Studio Web UI
 
 on:
   push:
-    branches: [main]
+    branches: [main, feat/dya-studio]
     paths:
       - "web/**"
       - ".github/workflows/deploy-web.yml"
