@@ -11,12 +11,14 @@
 ## ドライバの特徴
 
 - IQS9151トラックパッドの入力をZMKへ統合
-- 1本指カーソル移動、タップ&タップドラッグ
-- 2本指スクロール（縦/横）、タップ&タップドラッグ、ピンチインアウト
-- 3本指タップ&タップドラッグ、スワイプ系ジェスチャ（設定に応じて有効化）
+- 1本指カーソル移動、タップ＆タップドラッグ（ドラッグロック対応）
+- 2本指スクロール（縦/横・X/Y軸スナップ対応）、タップ＆タップドラッグ（ドラッグロック対応）、ピンチインアウト
+- 3本指タップ＆タップドラッグ（ドラッグロック対応）、スワイプ系ジェスチャ（設定に応じて有効化）
 - 滑らかな慣性カーソル/スクロール対応
+- ドライバ内での速度倍率・任意角度回転（`-180°〜180°`）・軸反転に対応
 - ZMKのキーマップ連携（レイヤーごとに動作の割り当て可能）
-- カーソルやスクロールの速度をリアルタイムに調整可能（電源OFFで設定が消えない）
+- **通常 ZMK（DYA 不要）で Kconfig だけで全機能を設定可能**（同梱の `zip_dynamic_scaler` によるキー操作での動的倍率変更も利用可能）
+- **任意オプション**：DYA Studio 導入環境では専用 Web UI（[IQS9151 Trackpad Studio](https://shininet.github.io/zmk-driver-iqs9151/)）から全 52 項目をリアルタイム調整・Flash 保存可能
 
 
 ## クイックスタート
@@ -123,6 +125,45 @@ CONFIG_INPUT_IQS9151=y
 ※更なる動作をキーマップから設定できるようにするにはコンフィグ及びDTSの設定が必要です。  
   
   
+## 段階導入ガイド（通常 ZMK → DYA Studio / 専用 Web UI）
+
+本ドライバは **DYA 非依存** で設計されており、まずは通常の ZMK 環境に Kconfig のみで導入し、必要になった段階で DYA Studio / 専用 Web UI 連携を有効化できます。
+
+### Step 1：通常の ZMK で使う（DYA 不要・Kconfig のみで完結）
+
+上記の「クイックスタート」の構成だけでそのまま動作します（`CONFIG_INPUT_IQS9151_CUSTOM_SETTINGS` は既定 `n` のため、DYA 関連コードはコンパイル対象から除外されます）。
+
+- 速度倍率・任意角度回転（`-180°〜180°`）・軸反転・慣性・1F/2F/3F ジェスチャー・TapDrag ロック・2F スクロール軸スナップの **全 52 項目** を `.conf`（Kconfig）から静的に設定できます（詳細は [IQS9151 Driver Kconfig Reference](documents/iqs9151_kconfig_reference.md)）。
+- キー操作によるカーソル／スクロール速度の動的変更（NVS 保存込み）を使いたい場合は、同梱の `zip_dynamic_scaler` も DYA なしで利用できます（[Behavior / Input Processor Reference](documents/behavior_input_processor_reference.md)）。
+
+### Step 2：DYA Studio ＋ 専用 Web UI を追加する（任意オプション）
+
+すでに DYA Studio 対応構成（`cormoran/zmk` ＋ `cormoran/zmk-feature-custom-settings`）を導入しているキーボードでは、以下の設定を追加するだけで専用 Web UI（[IQS9151 Trackpad Studio](https://shininet.github.io/zmk-driver-iqs9151/)）から全 52 項目をリアルタイム調整（RAM 即時反映）・Flash 保存できるようになります（DYA Studio の `Subsystems` タブからもリンクが開けます）。
+
+```conf
+# DYA Custom Settings + IQS9151 専用 Web UI 連携（Central 側 / 単体キーボード）
+CONFIG_SETTINGS=y
+CONFIG_SETTINGS_NVS=y
+CONFIG_ZMK_CUSTOM_SETTINGS=y
+CONFIG_INPUT_IQS9151_CUSTOM_SETTINGS=y
+```
+
+スプリットキーボードで **Peripheral 側のトラックパッドも Web UI から調整したい場合** は、Central / Peripheral 双方に以下も追加します：
+
+```conf
+CONFIG_ZMK_SPLIT_RELAY_EVENT=y
+CONFIG_ZMK_SPLIT_RELAY_EVENT_DATA_LEN=240
+CONFIG_ZMK_CUSTOM_SETTINGS_SPLIT_RPC_RELAY=y
+CONFIG_ZMK_CUSTOM_SETTINGS_LARGE_VALUE_MAX_SIZE=256
+CONFIG_SYSTEM_WORKQUEUE_STACK_SIZE=4096
+CONFIG_ZMK_LOW_PRIORITY_THREAD_STACK_SIZE=4096
+```
+
+> [!TIP]
+> Step 1 で `.conf` に指定した各 `CONFIG_INPUT_IQS9151_*` の値は、Step 2 有効化後もそのまま **Web UI 側のデフォルト値（Reset 時の復帰値）** として引き継がれます。
+
+---
+
 ## 応用編（ドキュメント整備中...）
 
 - ZMKキーマップと連携しKeymap EditorやZMK Studioからトラックパッドの動作を変更する
@@ -136,10 +177,12 @@ CONFIG_INPUT_IQS9151=y
 
 ## 対応環境
 
-- ZMK Firmware `v0.3.0` 以上
+- 通常 ZMK 構成（Kconfig 静的設定）：ZMK Firmware `v0.3.0` 以上（DYA 不要）
+- 専用 Web UI 連携（任意オプション）：`cormoran/zmk`（DYA Studio 対応）＋ `cormoran/zmk-feature-custom-settings`
 - 確認済みMCU/ボード: `Seeed XIAO BLE` / `Seeed XIAO BLE Plus`
 - 他のnRF52840系ボードでも動作する可能性はありますが、未検証です（利用は自己責任）。
 - 最低でも `SDA/SCL/DR` 用GPIO + `3.3V/GND` が利用可能であること。
+- 1 MCU につき IQS9151 を 1 個接続する構成を前提としています（スプリットキーボードでは左右それぞれの MCU で独立設定可能）。
 
 ## 注意事項
 

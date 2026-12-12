@@ -43,8 +43,8 @@ export const IQS9151_SETTINGS_SCHEMA: SettingSchemaItem[] = [
     unit: "%",
     label: { ja: "カーソル感度", en: "Cursor Speed" },
     description: {
-      ja: "1本指カーソル移動の倍率（100% が標準。Layer 1/2 の低速モードにも連動します）",
-      en: "Cursor movement speed multiplier (100% = stock speed; scales low-speed mode too).",
+      ja: "1本指カーソル移動の速度倍率（100% が標準）",
+      en: "Cursor movement speed multiplier (100% = stock speed).",
     },
   },
   {

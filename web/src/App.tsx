@@ -27,12 +27,12 @@ function detectInitialLang(): Lang {
 
 function sourceDisplayName(source: number, lang: Lang): string {
   if (source === SOURCE_ALL) {
-    return lang === "ja" ? "左右連動 (Both)" : "Both Sides (Sync)";
+    return lang === "ja" ? "全ノード連動 (All)" : "All Nodes (Sync)";
   }
   if (source === SOURCE_CENTRAL) {
-    return lang === "ja" ? "右手 / Central" : "Right / Central";
+    return "Central";
   }
-  return lang === "ja" ? `左手 / Peripheral ${source}` : `Left / Peripheral ${source}`;
+  return `Peripheral ${source}`;
 }
 
 function RotationCompass({ deg }: { deg: number }) {
@@ -88,7 +88,7 @@ function SettingControlRow({
           )}
           {sidesDiffer && (
             <span className="badge badge-diff">
-              {lang === "ja" ? "左右差あり" : "Sides differ"}
+              {lang === "ja" ? "ノード間で差異あり" : "Values differ"}
             </span>
           )}
           {isModifiedFromDefault && (
@@ -197,7 +197,8 @@ function StudioWorkspace({ demoMode, lang, deviceName, onDisconnect }: StudioWor
       : sources.includes(selectedSource)
         ? selectedSource
         : (sources[0] ?? SOURCE_CENTRAL);
-  const readSource = effectiveTarget === SOURCE_ALL ? SOURCE_CENTRAL : effectiveTarget;
+  const readSource =
+    effectiveTarget === SOURCE_ALL ? (sources[0] ?? SOURCE_CENTRAL) : effectiveTarget;
   const currentEntries = valuesBySource[readSource] ?? {};
 
   const getValue = (item: SettingSchemaItem): boolean | number =>
@@ -310,14 +311,17 @@ function StudioWorkspace({ demoMode, lang, deviceName, onDisconnect }: StudioWor
         <div className="toolbar-top">
           <div className="device-pill">
             <span className={`dot ${demoMode ? "dot-demo" : "dot-live"}`} />
-            <strong>{deviceName || (demoMode ? "LaLaPadGen2 (Demo)" : "Connected Device")}</strong>
+            <strong>{deviceName || (demoMode ? "IQS9151 Keyboard (Demo)" : "Connected Device")}</strong>
+            {!hasMultipleSides && sources.length === 1 && sources[0] !== SOURCE_CENTRAL && (
+              <span className="sync-tag">{sourceDisplayName(sources[0], lang)}</span>
+            )}
             {pendingCount > 0 && (
               <span className="sync-tag">{lang === "ja" ? "送信中..." : "Syncing..."}</span>
             )}
           </div>
 
-          <div className="side-switcher" role="group" aria-label="Target side">
-            {hasMultipleSides && (
+          {hasMultipleSides && (
+            <div className="side-switcher" role="group" aria-label="Target node">
               <button
                 type="button"
                 className={`side-btn ${effectiveTarget === SOURCE_ALL ? "active" : ""}`}
@@ -325,19 +329,19 @@ function StudioWorkspace({ demoMode, lang, deviceName, onDisconnect }: StudioWor
               >
                 {sourceDisplayName(SOURCE_ALL, lang)}
               </button>
-            )}
-            {sources.map((src) => (
-              <button
-                key={src}
-                type="button"
-                className={`side-btn ${effectiveTarget === src ? "active" : ""}`}
-                onClick={() => setSelectedSource(src)}
-              >
-                {sourceDisplayName(src, lang)}
-                {hasUnsavedForSource(src) && <span className="unsaved-dot" />}
-              </button>
-            ))}
-          </div>
+              {sources.map((src) => (
+                <button
+                  key={src}
+                  type="button"
+                  className={`side-btn ${effectiveTarget === src ? "active" : ""}`}
+                  onClick={() => setSelectedSource(src)}
+                >
+                  {sourceDisplayName(src, lang)}
+                  {hasUnsavedForSource(src) && <span className="unsaved-dot" />}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         <div className="toolbar-actions">
@@ -602,8 +606,8 @@ export function App() {
             <h1>IQS9151 Trackpad Studio</h1>
             <p className="brand-sub">
               {lang === "ja"
-                ? "LaLaPadGen2 / ZMK トラックパッド専用コンフィグ Web UI"
-                : "Dedicated Trackpad Configuration Studio for LaLaPadGen2 & ZMK"}
+                ? "IQS9151 / ZMK トラックパッド専用コンフィグ Web UI"
+                : "Dedicated Trackpad Configuration Studio for IQS9151 & ZMK"}
             </p>
           </div>
         </div>
@@ -631,7 +635,7 @@ export function App() {
           <StudioWorkspace
             demoMode
             lang={lang}
-            deviceName="LaLaPadGen2 (Demo)"
+            deviceName="IQS9151 Keyboard (Demo)"
             onDisconnect={() => setDemoMode(false)}
           />
         ) : (
@@ -643,8 +647,8 @@ export function App() {
                 </h2>
                 <p className="muted">
                   {lang === "ja"
-                    ? "USB または Bluetooth（BLE）でキーボードへ接続し、左右トラックパッドの感度・回転・慣性・ジェスチャーをリアルタイムに調整できます。"
-                    : "Connect via USB or Bluetooth (BLE) to tune sensitivity, rotation, inertia, and multi-finger gestures in real time."}
+                    ? "USB または Bluetooth（BLE）でキーボードへ接続し、トラックパッドの感度・回転・慣性・ジェスチャーをリアルタイムに調整できます（スプリット構成では複数ノードの個別／連動設定に対応）。"
+                    : "Connect via USB or Bluetooth (BLE) to tune trackpad sensitivity, rotation, inertia, and multi-finger gestures in real time (supports individual and synced configuration across split nodes)."}
                 </p>
 
                 {error && <div className="alert alert-error">{error}</div>}
@@ -685,8 +689,8 @@ export function App() {
                 <div className="connect-tip">
                   <strong>{lang === "ja" ? "ヒント:" : "Tip:"}</strong>{" "}
                   {lang === "ja"
-                    ? "BLE 経由で接続する場合は、キーボードのシステムレイヤーにある Studio Unlock キー（MO(1)+MO(2)+N）を押してから「Bluetooth で接続」をクリックしてください。Chrome / Edge 推奨。"
-                    : "For BLE connection, press your keyboard's Studio Unlock key before clicking Connect via Bluetooth. Chrome or Edge is recommended."}
+                    ? "BLE 経由で接続する場合は、キーボードの Studio Unlock キー（&studio_unlock）を押してから「Bluetooth (BLE) で接続」をクリックしてください。Chrome / Edge 推奨。"
+                    : "For BLE connection, press your keyboard's Studio Unlock key (&studio_unlock) before clicking Connect via Bluetooth. Chrome or Edge is recommended."}
                 </div>
               </section>
             )}

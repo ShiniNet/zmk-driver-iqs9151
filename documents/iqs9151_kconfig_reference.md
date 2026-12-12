@@ -33,6 +33,20 @@
 |`CONFIG_INPUT_IQS9151_DYNAMIC_FILTER_TOP_SPEED`|int|`511`|Dynamic Filter Top Speed（有効域 `0..2047`）|
 |`CONFIG_INPUT_IQS9151_DYNAMIC_FILTER_BOTTOM_BETA`|int|`20`|Dynamic Filter Bottom Beta|
 
+## 3.5 Pointer & Scroll Transform (Driver-side)
+
+DYA Studio / 専用 Web UI を導入しない ZMK 環境でも静的に設定でき、`CONFIG_INPUT_IQS9151_CUSTOM_SETTINGS=y` 有効時は Web UI のデフォルト値（Reset 時の復帰値）にもなります。
+
+|Symbol|Type|Default|役割|
+| - | - | - | - |
+|`CONFIG_INPUT_IQS9151_CURSOR_SPEED_PCT`|int|`100`|1F カーソル速度倍率（`10..300`、`100` = 1.0x）|
+|`CONFIG_INPUT_IQS9151_SCROLL_SPEED_PCT`|int|`100`|2F スクロール速度倍率（`10..300`、`100` = 1.0x）|
+|`CONFIG_INPUT_IQS9151_ROTATION_DEG`|int|`0`|ドライバ側ソフトウェア任意角度回転（`-180..180°`、`INPUT_IQS9151_ROTATE_*` による IC 側 90° 回転に重畳）|
+|`CONFIG_INPUT_IQS9151_CURSOR_INVERT_X`|bool|`n`|1F カーソル X 軸反転|
+|`CONFIG_INPUT_IQS9151_CURSOR_INVERT_Y`|bool|`n`|1F カーソル Y 軸反転|
+|`CONFIG_INPUT_IQS9151_SCROLL_INVERT_X`|bool|`n`|2F 横スクロール反転|
+|`CONFIG_INPUT_IQS9151_SCROLL_INVERT_Y`|bool|`n`|2F 縦スクロール反転（ナチュラルスクロール等）|
+
 ## 4. Gesture Detection and Thresholds
 
 |Symbol|Type|Default|役割|

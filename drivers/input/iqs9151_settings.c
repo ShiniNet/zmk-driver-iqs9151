@@ -59,13 +59,20 @@ ZMK_RPC_CUSTOM_SUBSYSTEM(shininet__iqs9151, &iqs9151_custom_settings_meta,
                               ZMK_CUSTOM_SETTING_RANGE_INT32(_min_val, _max_val))
 
 /* Pointer & scroll transform settings (7) */
-IQS9151_DEFINE_INT_SETTING(iqs9151_s_ptr_cursor_speed, "ptr_cursor_speed", 100, 10, 300);
-IQS9151_DEFINE_INT_SETTING(iqs9151_s_ptr_scroll_speed, "ptr_scroll_speed", 100, 10, 300);
-IQS9151_DEFINE_INT_SETTING(iqs9151_s_ptr_rotation_deg, "ptr_rotation_deg", 0, -180, 180);
-IQS9151_DEFINE_BOOL_SETTING(iqs9151_s_ptr_cursor_inv_x, "ptr_cursor_inv_x", false);
-IQS9151_DEFINE_BOOL_SETTING(iqs9151_s_ptr_cursor_inv_y, "ptr_cursor_inv_y", false);
-IQS9151_DEFINE_BOOL_SETTING(iqs9151_s_ptr_scroll_inv_x, "ptr_scroll_inv_x", false);
-IQS9151_DEFINE_BOOL_SETTING(iqs9151_s_ptr_scroll_inv_y, "ptr_scroll_inv_y", false);
+IQS9151_DEFINE_INT_SETTING(iqs9151_s_ptr_cursor_speed, "ptr_cursor_speed",
+                           CONFIG_INPUT_IQS9151_CURSOR_SPEED_PCT, 10, 300);
+IQS9151_DEFINE_INT_SETTING(iqs9151_s_ptr_scroll_speed, "ptr_scroll_speed",
+                           CONFIG_INPUT_IQS9151_SCROLL_SPEED_PCT, 10, 300);
+IQS9151_DEFINE_INT_SETTING(iqs9151_s_ptr_rotation_deg, "ptr_rotation_deg",
+                           CONFIG_INPUT_IQS9151_ROTATION_DEG, -180, 180);
+IQS9151_DEFINE_BOOL_SETTING(iqs9151_s_ptr_cursor_inv_x, "ptr_cursor_inv_x",
+                            IS_ENABLED(CONFIG_INPUT_IQS9151_CURSOR_INVERT_X));
+IQS9151_DEFINE_BOOL_SETTING(iqs9151_s_ptr_cursor_inv_y, "ptr_cursor_inv_y",
+                            IS_ENABLED(CONFIG_INPUT_IQS9151_CURSOR_INVERT_Y));
+IQS9151_DEFINE_BOOL_SETTING(iqs9151_s_ptr_scroll_inv_x, "ptr_scroll_inv_x",
+                            IS_ENABLED(CONFIG_INPUT_IQS9151_SCROLL_INVERT_X));
+IQS9151_DEFINE_BOOL_SETTING(iqs9151_s_ptr_scroll_inv_y, "ptr_scroll_inv_y",
+                            IS_ENABLED(CONFIG_INPUT_IQS9151_SCROLL_INVERT_Y));
 
 /* Inertia settings - basic & advanced (12) */
 IQS9151_DEFINE_BOOL_SETTING(iqs9151_s_in_cursor_enable, "in_cursor_enable",

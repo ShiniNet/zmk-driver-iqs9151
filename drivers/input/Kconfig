@@ -96,6 +96,60 @@ config INPUT_IQS9151_DYNAMIC_FILTER_BOTTOM_BETA
     help
       XY Dynamic Filter Bottom Beta (0x11EE).
 
+config INPUT_IQS9151_CURSOR_SPEED_PCT
+    int "IQS9151 cursor speed (%)"
+    range 10 300
+    default 100
+    help
+      Driver-side 1F cursor movement speed percentage (10..300, 100 = 1.0x).
+      Also used as the default value when INPUT_IQS9151_CUSTOM_SETTINGS is enabled.
+
+config INPUT_IQS9151_SCROLL_SPEED_PCT
+    int "IQS9151 scroll speed (%)"
+    range 10 300
+    default 100
+    help
+      Driver-side 2F scroll speed percentage (10..300, 100 = 1.0x).
+      Also used as the default value when INPUT_IQS9151_CUSTOM_SETTINGS is enabled.
+
+config INPUT_IQS9151_ROTATION_DEG
+    int "IQS9151 software coordinate rotation angle (deg)"
+    range -180 180
+    default 0
+    help
+      Driver-side arbitrary-angle coordinate rotation in degrees (-180..180)
+      applied to cursor and 2F scroll motion (in addition to IC-level 90-degree
+      INPUT_IQS9151_ROTATE_* orientation).
+      Also used as the default value when INPUT_IQS9151_CUSTOM_SETTINGS is enabled.
+
+config INPUT_IQS9151_CURSOR_INVERT_X
+    bool "IQS9151 invert cursor X axis"
+    default n
+    help
+      Invert horizontal 1F cursor movement direction in the driver.
+      Also used as the default value when INPUT_IQS9151_CUSTOM_SETTINGS is enabled.
+
+config INPUT_IQS9151_CURSOR_INVERT_Y
+    bool "IQS9151 invert cursor Y axis"
+    default n
+    help
+      Invert vertical 1F cursor movement direction in the driver.
+      Also used as the default value when INPUT_IQS9151_CUSTOM_SETTINGS is enabled.
+
+config INPUT_IQS9151_SCROLL_INVERT_X
+    bool "IQS9151 invert horizontal scroll axis"
+    default n
+    help
+      Invert horizontal 2F scroll direction in the driver.
+      Also used as the default value when INPUT_IQS9151_CUSTOM_SETTINGS is enabled.
+
+config INPUT_IQS9151_SCROLL_INVERT_Y
+    bool "IQS9151 invert vertical scroll axis"
+    default n
+    help
+      Invert vertical 2F scroll direction in the driver.
+      Also used as the default value when INPUT_IQS9151_CUSTOM_SETTINGS is enabled.
+
 config INPUT_IQS9151_1F_TAP_ENABLE
     bool "IQS9151 single-finger tap enable"
     default y

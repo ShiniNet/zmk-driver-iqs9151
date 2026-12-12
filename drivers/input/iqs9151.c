@@ -71,13 +71,13 @@ LOG_MODULE_REGISTER(iqs9151, CONFIG_INPUT_IQS9151_LOG_LEVEL);
 #define TWO_FINGER_PINCH_WHEEL_GAIN_DEN 10
 
 static const struct iqs9151_runtime_config iqs9151_default_rt_cfg = {
-    .cursor_speed_pct = 100,
-    .scroll_speed_pct = 100,
-    .rotation_deg = 0,
-    .cursor_invert_x = false,
-    .cursor_invert_y = false,
-    .scroll_invert_x = false,
-    .scroll_invert_y = false,
+    .cursor_speed_pct = CONFIG_INPUT_IQS9151_CURSOR_SPEED_PCT,
+    .scroll_speed_pct = CONFIG_INPUT_IQS9151_SCROLL_SPEED_PCT,
+    .rotation_deg = CONFIG_INPUT_IQS9151_ROTATION_DEG,
+    .cursor_invert_x = IS_ENABLED(CONFIG_INPUT_IQS9151_CURSOR_INVERT_X),
+    .cursor_invert_y = IS_ENABLED(CONFIG_INPUT_IQS9151_CURSOR_INVERT_Y),
+    .scroll_invert_x = IS_ENABLED(CONFIG_INPUT_IQS9151_SCROLL_INVERT_X),
+    .scroll_invert_y = IS_ENABLED(CONFIG_INPUT_IQS9151_SCROLL_INVERT_Y),
     .cursor_inertia_enable = IS_ENABLED(CONFIG_INPUT_IQS9151_CURSOR_INERTIA_ENABLE),
     .cursor_inertia_decay = CONFIG_INPUT_IQS9151_CURSOR_INERTIA_DECAY,
     .cursor_inertia_recent_window_ms = CONFIG_INPUT_IQS9151_CURSOR_INERTIA_RECENT_WINDOW_MS,
@@ -126,13 +126,13 @@ static const struct iqs9151_runtime_config iqs9151_default_rt_cfg = {
 };
 
 static struct iqs9151_runtime_config iqs9151_rt_cfg = {
-    .cursor_speed_pct = 100,
-    .scroll_speed_pct = 100,
-    .rotation_deg = 0,
-    .cursor_invert_x = false,
-    .cursor_invert_y = false,
-    .scroll_invert_x = false,
-    .scroll_invert_y = false,
+    .cursor_speed_pct = CONFIG_INPUT_IQS9151_CURSOR_SPEED_PCT,
+    .scroll_speed_pct = CONFIG_INPUT_IQS9151_SCROLL_SPEED_PCT,
+    .rotation_deg = CONFIG_INPUT_IQS9151_ROTATION_DEG,
+    .cursor_invert_x = IS_ENABLED(CONFIG_INPUT_IQS9151_CURSOR_INVERT_X),
+    .cursor_invert_y = IS_ENABLED(CONFIG_INPUT_IQS9151_CURSOR_INVERT_Y),
+    .scroll_invert_x = IS_ENABLED(CONFIG_INPUT_IQS9151_SCROLL_INVERT_X),
+    .scroll_invert_y = IS_ENABLED(CONFIG_INPUT_IQS9151_SCROLL_INVERT_Y),
     .cursor_inertia_enable = IS_ENABLED(CONFIG_INPUT_IQS9151_CURSOR_INERTIA_ENABLE),
     .cursor_inertia_decay = CONFIG_INPUT_IQS9151_CURSOR_INERTIA_DECAY,
     .cursor_inertia_recent_window_ms = CONFIG_INPUT_IQS9151_CURSOR_INERTIA_RECENT_WINDOW_MS,
