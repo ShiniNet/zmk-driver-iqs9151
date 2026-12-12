@@ -498,7 +498,7 @@ export const IQS9151_SETTINGS_SCHEMA: SettingSchemaItem[] = [
     },
   },
 
-  // 2-Finger Scroll (3)
+  // 2-Finger Scroll (5)
   {
     key: "2f_scroll_v_enable",
     section: "gesture_2f_scroll",
@@ -533,6 +533,33 @@ export const IQS9151_SETTINGS_SCHEMA: SettingSchemaItem[] = [
     description: {
       ja: "2本指がこれ以上動くとスクロールモードへ移行します",
       en: "Centroid movement required before entering scroll mode.",
+    },
+  },
+  {
+    key: "2f_scroll_snap_enable",
+    section: "gesture_2f_scroll",
+    type: "bool",
+    defaultValue: false,
+    label: { ja: "スクロール X/Y 軸スナップ", en: "Scroll X/Y Axis Snap" },
+    description: {
+      ja: "2本指スクロール開始時の方向が縦・横の閾値角度以内なら、指を離すまでその軸に固定して斜めブレを防ぎます（Excel 等に有効）",
+      en: "Lock two-finger scroll to the horizontal or vertical axis when started within the snap angle, preventing unintended cross-axis drift.",
+    },
+  },
+  {
+    key: "2f_scroll_snap_angle",
+    section: "gesture_2f_scroll",
+    type: "int32",
+    defaultValue: 20,
+    min: 1,
+    max: 45,
+    step: 1,
+    unit: "°",
+    dependsOn: "2f_scroll_snap_enable",
+    label: { ja: "軸スナップ角度しきい値", en: "Axis Snap Angle Threshold" },
+    description: {
+      ja: "縦・横それぞれの軸から ±この角度以内の開始方向を軸ロックします（45° にすると斜めを禁止し必ず縦か横にスナップ）",
+      en: "Snap to X or Y when scroll starts within ± this angle from an axis (45° disables diagonal scroll completely).",
     },
   },
 

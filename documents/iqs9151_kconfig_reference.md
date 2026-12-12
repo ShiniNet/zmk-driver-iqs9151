@@ -7,7 +7,7 @@
 |Symbol|Type|Default|役割|
 | - | - | - | - |
 |`CONFIG_INPUT_IQS9151`|bool|`y`|IQS9151ドライバ有効化|
-|`CONFIG_INPUT_IQS9151_CUSTOM_SETTINGS`|bool|`n` (`depends on ZMK_CUSTOM_SETTINGS`)|`zmk-feature-custom-settings` へ `shininet__iqs9151` サブシステム（全 44 項目：ポインター/回転・慣性・1F/2F/3F ジェスチャー）と専用 Web UI URL を登録し、実行時変更・NVS 永続化・Split Relay 同期を有効化|
+|`CONFIG_INPUT_IQS9151_CUSTOM_SETTINGS`|bool|`n` (`depends on ZMK_CUSTOM_SETTINGS`)|`zmk-feature-custom-settings` へ `shininet__iqs9151` サブシステム（全 46 項目：ポインター/回転・慣性・1F/2F/3F ジェスチャー）と専用 Web UI URL を登録し、実行時変更・NVS 永続化・Split Relay 同期を有効化|
 |`CONFIG_INPUT_IQS9151_LOG_LEVEL`|int|`INPUT_LOG_LEVEL` (LOG有効時), それ以外 `0`|ドライバログレベル|
 |`CONFIG_INPUT_IQS9151_INIT_PRIORITY`|int|`80`|ドライバ初期化優先度|
 
@@ -53,6 +53,8 @@
 |`CONFIG_INPUT_IQS9151_SCROLL_X_ENABLE`|bool|`y`|2F 横スクロール有効/無効|
 |`CONFIG_INPUT_IQS9151_SCROLL_Y_ENABLE`|bool|`y`|2F 縦スクロール有効/無効|
 |`CONFIG_INPUT_IQS9151_2F_SCROLL_START_MOVE`|int|`50`|2F Scroll 開始しきい値|
+|`CONFIG_INPUT_IQS9151_2F_SCROLL_SNAP_ENABLE`|bool|`n`|2F Scroll X/Y 軸スナップ（開始時軸ロック）有効/無効|
+|`CONFIG_INPUT_IQS9151_2F_SCROLL_SNAP_ANGLE`|int|`20`|2F Scroll 軸スナップ角度しきい値（`1..45°`、`45` で斜め完全禁止）|
 |`CONFIG_INPUT_IQS9151_2F_PINCH_ENABLE`|bool|`y`|2F Pinch 有効/無効|
 |`CONFIG_INPUT_IQS9151_2F_PINCH_START_DISTANCE`|int|`100`|2F Pinch 開始しきい値|
 |`CONFIG_INPUT_IQS9151_2F_PINCH_WHEEL_GAIN_X10`|int|`40`|2F Pinch `REL_WHEEL` ゲイン（x10）|
@@ -65,12 +67,12 @@
 
 ### DYA Studio / IQS9151 Trackpad Studio Custom Settings マッピング（`CONFIG_INPUT_IQS9151_CUSTOM_SETTINGS=y`）
 
-`CONFIG_INPUT_IQS9151_CUSTOM_SETTINGS=y` を有効にすると、サブシステム ID `shininet__iqs9151`（外部 UI URL: `https://shininet.github.io/zmk-driver-iqs9151/`）として以下の全 44 項目が登録されます。
+`CONFIG_INPUT_IQS9151_CUSTOM_SETTINGS=y` を有効にすると、サブシステム ID `shininet__iqs9151`（外部 UI URL: `https://shininet.github.io/zmk-driver-iqs9151/`）として以下の全 46 項目が登録されます。
 
 - **Pointer / Scroll / Rotation（7 項目）**: `ptr_cursor_speed`, `ptr_scroll_speed`, `ptr_rotation_deg`, `ptr_cursor_inv_x`, `ptr_cursor_inv_y`, `ptr_scroll_inv_x`, `ptr_scroll_inv_y`
 - **Inertia（12 項目）**: `in_cursor_enable`, `in_cursor_decay`, `in_cursor_window_ms`, `in_cursor_stale_ms`, `in_cursor_min_samples`, `in_cursor_min_speed`, `in_scroll_enable`, `in_scroll_decay`, `in_scroll_window_ms`, `in_scroll_stale_ms`, `in_scroll_min_samples`, `in_scroll_min_speed`
 - **1F（8 項目）**: `1f_tap_enable`, `1f_tap_max_ms`, `1f_tap_move`, `1f_tap_drag_enable`, `1f_tap_drag_gap_ms`, `1f_drag_lock_enable`, `1f_drag_lock_ms`, `1f_drag_lock_timeout_ms`
-- **2F（11 項目）**: `2f_tap_enable`, `2f_tap_max_ms`, `2f_tap_move`, `2f_tap_drag_enable`, `2f_tap_drag_gap_ms`, `2f_scroll_v_enable`, `2f_scroll_h_enable`, `2f_scroll_start_move`, `2f_pinch_enable`, `2f_pinch_start_dist`, `2f_pinch_wheel_gain`
+- **2F（13 項目）**: `2f_tap_enable`, `2f_tap_max_ms`, `2f_tap_move`, `2f_tap_drag_enable`, `2f_tap_drag_gap_ms`, `2f_scroll_v_enable`, `2f_scroll_h_enable`, `2f_scroll_start_move`, `2f_scroll_snap_enable`, `2f_scroll_snap_angle`, `2f_pinch_enable`, `2f_pinch_start_dist`, `2f_pinch_wheel_gain`
 - **3F（6 項目）**: `3f_tap_enable`, `3f_tap_max_ms`, `3f_tap_move`, `3f_tap_drag_enable`, `3f_tap_drag_gap_ms`, `3f_swipe_threshold`
 
 ## 5. Inertia

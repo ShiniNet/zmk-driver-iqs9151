@@ -57,6 +57,8 @@
   - `TWO_FINGER_TAPDRAG_GAP_MAX_MS = 200`
     (`CONFIG_INPUT_IQS9151_2F_TAPDRAG_GAP_MAX_MS`)
   - `TWO_FINGER_SCROLL_START_MOVE = 50` (`CONFIG_INPUT_IQS9151_2F_SCROLL_START_MOVE`)
+  - `TWO_FINGER_SCROLL_SNAP_ENABLE = n` (`CONFIG_INPUT_IQS9151_2F_SCROLL_SNAP_ENABLE`)
+  - `TWO_FINGER_SCROLL_SNAP_ANGLE = 20` (`CONFIG_INPUT_IQS9151_2F_SCROLL_SNAP_ANGLE`, `1..45` deg)
   - `TWO_FINGER_PINCH_START_DISTANCE = 80` (`CONFIG_INPUT_IQS9151_2F_PINCH_START_DISTANCE`)
   - `TWO_FINGER_PINCH_WHEEL_GAIN_X10 = 40` (`CONFIG_INPUT_IQS9151_2F_PINCH_WHEEL_GAIN_X10`)
   - `TWO_FINGER_RELEASE_PENDING_MAX_MS = 150` (固定)
@@ -162,7 +164,12 @@
 - 2F Scroll:
   - 開始: `mode==NONE` かつ
     `max(abs(centroid_dx), abs(centroid_dy)) >= TWO_FINGER_SCROLL_START_MOVE`
-  - 出力: `REL_HWHEEL` / `REL_WHEEL`（設定有効軸のみ）
+  - X/Y 軸スナップ（`CONFIG_INPUT_IQS9151_2F_SCROLL_SNAP_ENABLE=y` / `2f_scroll_snap_enable=true` かつ縦横スクロール双方有効時）:
+    - スクロール開始時の累積重心移動を `ptr_rotation_deg` で回転させた論理ベクトルから軸角度を判定する
+    - X 軸または Y 軸から `±2f_scroll_snap_angle`（`1..45°`）以内の方向で開始した場合、その 2F セッション中は指を離すまで該当軸のみへロックし副軸出力を 0 に抑止する（`45°` 指定時は斜めスクロールを完全禁止）
+    - 閾値角度より斜め方向で開始した場合はフリー（2軸とも出力）とする
+    - スクロール慣性にもスナップ適用後の論理軸のみが積まれるため、慣性中も副軸は出力されない
+  - 出力: `REL_HWHEEL` / `REL_WHEEL`（設定有効軸・スナップ許容軸のみ）
   - Scroll Inertia:
     - `scroll_ended` 時に、直近
       `CONFIG_INPUT_IQS9151_SCROLL_INERTIA_RECENT_WINDOW_MS` ms の

@@ -257,6 +257,22 @@ config INPUT_IQS9151_2F_SCROLL_START_MOVE
     help
       Movement threshold to start 2F scroll mode (driver-side).
 
+config INPUT_IQS9151_2F_SCROLL_SNAP_ENABLE
+    bool "IQS9151 two-finger scroll X/Y axis snap enable"
+    default n
+    help
+      Enable driver-side X/Y axis snap (start-direction axis lock) for
+      two-finger scrolling.
+
+config INPUT_IQS9151_2F_SCROLL_SNAP_ANGLE
+    int "IQS9151 two-finger scroll X/Y axis snap angle (deg)"
+    range 1 45
+    default 20
+    help
+      Maximum angle from the horizontal or vertical axis (1..45 degrees)
+      to lock two-finger scrolling to that axis on scroll start.
+      Setting 45 forces every scroll to snap to either X or Y.
+
 config INPUT_IQS9151_SCROLL_INERTIA_ENABLE
     bool "IQS9151 scroll inertia enable"
     default y

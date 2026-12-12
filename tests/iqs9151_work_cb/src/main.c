@@ -1640,4 +1640,159 @@ ZTEST_F(iqs9151_work_cb,
     zassert_equal(fixture->log.events[0].value, 0, "Event[0] should be BTN0 release");
 }
 
+ZTEST_F(iqs9151_work_cb,
+        test_two_finger_scroll_snap_locks_horizontal_and_inertia_suppresses_vertical) {
+    struct iqs9151_runtime_config cfg;
+    const uint16_t two_flags =
+        IQS9151_TP_FINGER1_CONFIDENCE | IQS9151_TP_FINGER2_CONFIDENCE | 2U;
+    const struct iqs9151_test_frame start =
+        make_frame(2U, two_flags, 0, 0, 0, 100, 100, 200, 100);
+    /* Centroid delta (+60, +15): ~14 deg from X axis <= 30 deg -> lock X */
+    const struct iqs9151_test_frame move1 =
+        make_frame(2U, two_flags, 0, 0, 0, 160, 115, 260, 115);
+    /* Subsequent large vertical drift (+20, +80) must still emit only HWHEEL */
+    const struct iqs9151_test_frame move2 =
+        make_frame(2U, two_flags, 0, 0, 0, 180, 195, 280, 195);
+    const struct iqs9151_test_frame release =
+        make_frame(0U, 0U, 0, 0, 0, 0, 0, 0, 0);
+
+    iqs9151_get_runtime_config(&cfg);
+    cfg.scroll_snap_enable = true;
+    cfg.scroll_snap_angle_deg = 30;
+    iqs9151_set_runtime_config(&cfg);
+
+    const int64_t t0 = k_uptime_get();
+    iqs9151_test_process_frame(fixture->ctx, &start, t0);
+    iqs9151_test_process_frame(fixture->ctx, &move1, t0 + 10);
+    iqs9151_test_process_frame(fixture->ctx, &move2, t0 + 20);
+    iqs9151_test_process_frame(fixture->ctx, &release, t0 + 30);
+
+    zassert_true(iqs9151_test_scroll_inertia_active(fixture->ctx),
+                 "Scroll inertia should start on snapped horizontal flick");
+    zassert_equal(fixture->log.count, 2U,
+                  "Expected only 2 HWHEEL events during snapped horizontal scroll");
+    for (size_t i = 0; i < fixture->log.count; i++) {
+        zassert_equal(fixture->log.events[i].type, IQS9151_TEST_EVENT_REL,
+                      "Expected REL event at idx %u", (unsigned int)i);
+        zassert_equal(fixture->log.events[i].code, INPUT_REL_HWHEEL,
+                      "Vertical WHEEL leaked at idx %u", (unsigned int)i);
+    }
+
+    /* Let scroll inertia run a few ticks and ensure no vertical WHEEL leaks */
+    memset(&fixture->log, 0, sizeof(fixture->log));
+    k_msleep(40);
+    zassert_true(fixture->log.count > 0U, "Expected inertia scroll events");
+    for (size_t i = 0; i < fixture->log.count; i++) {
+        zassert_equal(fixture->log.events[i].code, INPUT_REL_HWHEEL,
+                      "Vertical WHEEL leaked during scroll inertia at idx %u",
+                      (unsigned int)i);
+    }
+}
+
+ZTEST_F(iqs9151_work_cb, test_two_finger_scroll_snap_locks_vertical_axis) {
+    struct iqs9151_runtime_config cfg;
+    const uint16_t two_flags =
+        IQS9151_TP_FINGER1_CONFIDENCE | IQS9151_TP_FINGER2_CONFIDENCE | 2U;
+    const struct iqs9151_test_frame start =
+        make_frame(2U, two_flags, 0, 0, 0, 100, 100, 200, 100);
+    /* Centroid delta (+15, +60): ~14 deg from Y axis <= 30 deg -> lock Y */
+    const struct iqs9151_test_frame move1 =
+        make_frame(2U, two_flags, 0, 0, 0, 115, 160, 215, 160);
+    /* Subsequent large horizontal drift (+80, +20) must still emit only WHEEL */
+    const struct iqs9151_test_frame move2 =
+        make_frame(2U, two_flags, 0, 0, 0, 195, 180, 295, 180);
+    const struct iqs9151_test_frame release =
+        make_frame(0U, 0U, 0, 0, 0, 0, 0, 0, 0);
+
+    iqs9151_get_runtime_config(&cfg);
+    cfg.scroll_snap_enable = true;
+    cfg.scroll_snap_angle_deg = 30;
+    cfg.scroll_inertia_enable = false;
+    iqs9151_set_runtime_config(&cfg);
+
+    iqs9151_test_process_frame(fixture->ctx, &start, 0);
+    iqs9151_test_process_frame(fixture->ctx, &move1, 10);
+    iqs9151_test_process_frame(fixture->ctx, &move2, 20);
+    iqs9151_test_process_frame(fixture->ctx, &release, 30);
+
+    zassert_equal(fixture->log.count, 2U, "Expected only 2 vertical WHEEL events");
+    zassert_equal(fixture->log.events[0].code, INPUT_REL_WHEEL, "Expected WHEEL[0]");
+    zassert_equal(fixture->log.events[0].value, 60, "Unexpected WHEEL[0] value");
+    zassert_equal(fixture->log.events[1].code, INPUT_REL_WHEEL, "Expected WHEEL[1]");
+    zassert_equal(fixture->log.events[1].value, 20, "Unexpected WHEEL[1] value");
+}
+
+ZTEST_F(iqs9151_work_cb,
+        test_two_finger_scroll_snap_diagonal_free_vs_45_deg_forced_lock) {
+    struct iqs9151_runtime_config cfg;
+    const uint16_t two_flags =
+        IQS9151_TP_FINGER1_CONFIDENCE | IQS9151_TP_FINGER2_CONFIDENCE | 2U;
+    const struct iqs9151_test_frame start =
+        make_frame(2U, two_flags, 0, 0, 0, 100, 100, 200, 100);
+    /* Pure 45 deg diagonal (+60, +60) */
+    const struct iqs9151_test_frame diag =
+        make_frame(2U, two_flags, 0, 0, 0, 160, 160, 260, 160);
+    const struct iqs9151_test_frame release =
+        make_frame(0U, 0U, 0, 0, 0, 0, 0, 0, 0);
+
+    /* At 30 deg threshold, 45 deg start remains unlocked (both axes emitted) */
+    iqs9151_get_runtime_config(&cfg);
+    cfg.scroll_snap_enable = true;
+    cfg.scroll_snap_angle_deg = 30;
+    cfg.scroll_inertia_enable = false;
+    iqs9151_set_runtime_config(&cfg);
+
+    iqs9151_test_process_frame(fixture->ctx, &start, 0);
+    iqs9151_test_process_frame(fixture->ctx, &diag, 10);
+    iqs9151_test_process_frame(fixture->ctx, &release, 20);
+
+    zassert_equal(fixture->log.count, 2U, "Expected both HWHEEL and WHEEL for 45 deg start at 30 deg threshold");
+    zassert_equal(fixture->log.events[0].code, INPUT_REL_HWHEEL, "Expected HWHEEL");
+    zassert_equal(fixture->log.events[1].code, INPUT_REL_WHEEL, "Expected WHEEL");
+
+    /* At 45 deg threshold, diagonal is completely disabled (only 1 axis emitted) */
+    memset(&fixture->log, 0, sizeof(fixture->log));
+    cfg.scroll_snap_angle_deg = 45;
+    iqs9151_set_runtime_config(&cfg);
+
+    iqs9151_test_process_frame(fixture->ctx, &start, 100);
+    iqs9151_test_process_frame(fixture->ctx, &diag, 110);
+    iqs9151_test_process_frame(fixture->ctx, &release, 120);
+
+    zassert_equal(fixture->log.count, 1U, "Expected single axis event at 45 deg snap angle");
+    zassert_equal(fixture->log.events[0].code, INPUT_REL_WHEEL, "Expected Y snap at exact 45 deg");
+}
+
+ZTEST_F(iqs9151_work_cb, test_two_finger_scroll_snap_uses_rotated_coordinates) {
+    struct iqs9151_runtime_config cfg;
+    const uint16_t two_flags =
+        IQS9151_TP_FINGER1_CONFIDENCE | IQS9151_TP_FINGER2_CONFIDENCE | 2U;
+    const struct iqs9151_test_frame start =
+        make_frame(2U, two_flags, 0, 0, 0, 200, 200, 300, 200);
+    /* Raw (+60, -60) rotated by +45 deg becomes (+84, 0): pure logical X -> lock X */
+    const struct iqs9151_test_frame move1 =
+        make_frame(2U, two_flags, 0, 0, 0, 260, 140, 360, 140);
+    /* Subsequent off-axis raw move (+30, +10) still emits only logical HWHEEL */
+    const struct iqs9151_test_frame move2 =
+        make_frame(2U, two_flags, 0, 0, 0, 290, 150, 390, 150);
+    const struct iqs9151_test_frame release =
+        make_frame(0U, 0U, 0, 0, 0, 0, 0, 0, 0);
+
+    iqs9151_get_runtime_config(&cfg);
+    cfg.rotation_deg = 45;
+    cfg.scroll_snap_enable = true;
+    cfg.scroll_snap_angle_deg = 20;
+    cfg.scroll_inertia_enable = false;
+    iqs9151_set_runtime_config(&cfg);
+
+    iqs9151_test_process_frame(fixture->ctx, &start, 0);
+    iqs9151_test_process_frame(fixture->ctx, &move1, 10);
+    iqs9151_test_process_frame(fixture->ctx, &move2, 20);
+    iqs9151_test_process_frame(fixture->ctx, &release, 30);
+
+    zassert_equal(fixture->log.count, 2U, "Expected only logical HWHEEL events with rotation");
+    zassert_equal(fixture->log.events[0].code, INPUT_REL_HWHEEL, "Expected HWHEEL[0]");
+    zassert_equal(fixture->log.events[1].code, INPUT_REL_HWHEEL, "Expected HWHEEL[1]");
+}
+
 ZTEST_SUITE(iqs9151_work_cb, NULL, iqs9151_work_cb_setup, iqs9151_work_cb_before, NULL, NULL);

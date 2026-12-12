@@ -57,6 +57,8 @@ struct iqs9151_runtime_config {
     bool scroll_v_enable;
     bool scroll_h_enable;
     int32_t scroll_start_move;
+    bool scroll_snap_enable;
+    uint8_t scroll_snap_angle_deg; /* 1..45 degrees */
     bool pinch_enable;
     int32_t pinch_start_dist;
     int32_t pinch_wheel_gain_x10;

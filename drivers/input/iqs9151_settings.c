@@ -112,7 +112,7 @@ IQS9151_DEFINE_INT_SETTING(iqs9151_s_1f_drag_lock_ms, "1f_drag_lock_ms",
 IQS9151_DEFINE_INT_SETTING(iqs9151_s_1f_drag_lock_timeout_ms, "1f_drag_lock_timeout_ms",
                            CONFIG_INPUT_IQS9151_1F_TAPDRAG_LOCK_TIMEOUT_MS, 0, 30000);
 
-/* 2-finger gesture settings (11) */
+/* 2-finger gesture settings (13) */
 IQS9151_DEFINE_BOOL_SETTING(iqs9151_s_2f_tap_enable, "2f_tap_enable",
                             IS_ENABLED(CONFIG_INPUT_IQS9151_2F_TAP_ENABLE));
 IQS9151_DEFINE_INT_SETTING(iqs9151_s_2f_tap_max_ms, "2f_tap_max_ms",
@@ -129,6 +129,10 @@ IQS9151_DEFINE_BOOL_SETTING(iqs9151_s_2f_scroll_h_enable, "2f_scroll_h_enable",
                             IS_ENABLED(CONFIG_INPUT_IQS9151_SCROLL_X_ENABLE));
 IQS9151_DEFINE_INT_SETTING(iqs9151_s_2f_scroll_start_move, "2f_scroll_start_move",
                            CONFIG_INPUT_IQS9151_2F_SCROLL_START_MOVE, 1, 2000);
+IQS9151_DEFINE_BOOL_SETTING(iqs9151_s_2f_scroll_snap_enable, "2f_scroll_snap_enable",
+                            IS_ENABLED(CONFIG_INPUT_IQS9151_2F_SCROLL_SNAP_ENABLE));
+IQS9151_DEFINE_INT_SETTING(iqs9151_s_2f_scroll_snap_angle, "2f_scroll_snap_angle",
+                           CONFIG_INPUT_IQS9151_2F_SCROLL_SNAP_ANGLE, 1, 45);
 IQS9151_DEFINE_BOOL_SETTING(iqs9151_s_2f_pinch_enable, "2f_pinch_enable",
                             IS_ENABLED(CONFIG_INPUT_IQS9151_2F_PINCH_ENABLE));
 IQS9151_DEFINE_INT_SETTING(iqs9151_s_2f_pinch_start_dist, "2f_pinch_start_dist",
@@ -230,6 +234,10 @@ static void iqs9151_apply_custom_settings(void) {
     cfg.scroll_v_enable = read_bool_or(&iqs9151_s_2f_scroll_v_enable, cfg.scroll_v_enable);
     cfg.scroll_h_enable = read_bool_or(&iqs9151_s_2f_scroll_h_enable, cfg.scroll_h_enable);
     cfg.scroll_start_move = read_int32_or(&iqs9151_s_2f_scroll_start_move, cfg.scroll_start_move);
+    cfg.scroll_snap_enable =
+        read_bool_or(&iqs9151_s_2f_scroll_snap_enable, cfg.scroll_snap_enable);
+    cfg.scroll_snap_angle_deg =
+        (uint8_t)read_int32_or(&iqs9151_s_2f_scroll_snap_angle, cfg.scroll_snap_angle_deg);
     cfg.pinch_enable = read_bool_or(&iqs9151_s_2f_pinch_enable, cfg.pinch_enable);
     cfg.pinch_start_dist = read_int32_or(&iqs9151_s_2f_pinch_start_dist, cfg.pinch_start_dist);
     cfg.pinch_wheel_gain_x10 =

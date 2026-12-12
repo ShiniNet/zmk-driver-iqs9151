@@ -106,6 +106,8 @@ static const struct iqs9151_runtime_config iqs9151_default_rt_cfg = {
     .scroll_v_enable = IS_ENABLED(CONFIG_INPUT_IQS9151_SCROLL_Y_ENABLE),
     .scroll_h_enable = IS_ENABLED(CONFIG_INPUT_IQS9151_SCROLL_X_ENABLE),
     .scroll_start_move = CONFIG_INPUT_IQS9151_2F_SCROLL_START_MOVE,
+    .scroll_snap_enable = IS_ENABLED(CONFIG_INPUT_IQS9151_2F_SCROLL_SNAP_ENABLE),
+    .scroll_snap_angle_deg = CONFIG_INPUT_IQS9151_2F_SCROLL_SNAP_ANGLE,
     .pinch_enable = IS_ENABLED(CONFIG_INPUT_IQS9151_2F_PINCH_ENABLE),
     .pinch_start_dist = CONFIG_INPUT_IQS9151_2F_PINCH_START_DISTANCE,
     .pinch_wheel_gain_x10 = CONFIG_INPUT_IQS9151_2F_PINCH_WHEEL_GAIN_X10,
@@ -153,6 +155,8 @@ static struct iqs9151_runtime_config iqs9151_rt_cfg = {
     .scroll_v_enable = IS_ENABLED(CONFIG_INPUT_IQS9151_SCROLL_Y_ENABLE),
     .scroll_h_enable = IS_ENABLED(CONFIG_INPUT_IQS9151_SCROLL_X_ENABLE),
     .scroll_start_move = CONFIG_INPUT_IQS9151_2F_SCROLL_START_MOVE,
+    .scroll_snap_enable = IS_ENABLED(CONFIG_INPUT_IQS9151_2F_SCROLL_SNAP_ENABLE),
+    .scroll_snap_angle_deg = CONFIG_INPUT_IQS9151_2F_SCROLL_SNAP_ANGLE,
     .pinch_enable = IS_ENABLED(CONFIG_INPUT_IQS9151_2F_PINCH_ENABLE),
     .pinch_start_dist = CONFIG_INPUT_IQS9151_2F_PINCH_START_DISTANCE,
     .pinch_wheel_gain_x10 = CONFIG_INPUT_IQS9151_2F_PINCH_WHEEL_GAIN_X10,
@@ -210,6 +214,11 @@ enum iqs9151_two_finger_mode {
     IQS9151_2F_MODE_SCROLL,
     IQS9151_2F_MODE_PINCH,
 };
+enum iqs9151_scroll_snap_axis {
+    IQS9151_SCROLL_SNAP_NONE = 0,
+    IQS9151_SCROLL_SNAP_X,
+    IQS9151_SCROLL_SNAP_Y,
+};
 struct iqs9151_one_finger_state {
     bool active;
     bool hold_sent;
@@ -239,6 +248,7 @@ struct iqs9151_two_finger_state {
     int32_t distance_last;
     int32_t pinch_wheel_remainder;
     enum iqs9151_two_finger_mode mode;
+    enum iqs9151_scroll_snap_axis scroll_snap_axis;
 };
 struct iqs9151_two_finger_result {
     bool scroll_active;
@@ -346,6 +356,8 @@ struct iqs9151_data {
     int32_t cursor_scale_rem_y;
     int32_t scroll_scale_rem_x;
     int32_t scroll_scale_rem_y;
+    int32_t scroll_rot_rem_x;
+    int32_t scroll_rot_rem_y;
 };
 
 #ifdef CONFIG_INPUT_IQS9151_TEST
@@ -643,6 +655,77 @@ static void iqs9151_sincos_q14(int16_t deg, int32_t *sin_out, int32_t *cos_out) 
     }
 }
 
+static int64_t iqs9151_abs64(int64_t value) {
+    return (value < 0) ? -value : value;
+}
+
+static void iqs9151_rotate_xy_q14(int32_t in_x, int32_t in_y, int16_t rotation_deg,
+                                  int32_t *rem_x, int32_t *rem_y,
+                                  int16_t *out_x, int16_t *out_y) {
+    if (rotation_deg == 0 && *rem_x == 0 && *rem_y == 0) {
+        *out_x = (int16_t)CLAMP(in_x, INT16_MIN, INT16_MAX);
+        *out_y = (int16_t)CLAMP(in_y, INT16_MIN, INT16_MAX);
+        return;
+    }
+
+    const int64_t denom = 16384LL;
+    int32_t s = 0;
+    int32_t c = 16384;
+    if (rotation_deg != 0) {
+        iqs9151_sincos_q14(rotation_deg, &s, &c);
+    }
+
+    int64_t rx = (int64_t)in_x * c - (int64_t)in_y * s + *rem_x;
+    int64_t ry = (int64_t)in_x * s + (int64_t)in_y * c + *rem_y;
+
+    int64_t qx = rx / denom;
+    int64_t qy = ry / denom;
+    *rem_x = (int32_t)(rx - qx * denom);
+    *rem_y = (int32_t)(ry - qy * denom);
+
+    *out_x = (int16_t)CLAMP(qx, INT16_MIN, INT16_MAX);
+    *out_y = (int16_t)CLAMP(qy, INT16_MIN, INT16_MAX);
+}
+
+static enum iqs9151_scroll_snap_axis iqs9151_detect_scroll_snap_axis(
+    int32_t raw_dx, int32_t raw_dy,
+    const struct iqs9151_runtime_config *rt) {
+    if (!rt->scroll_snap_enable || !rt->scroll_h_enable || !rt->scroll_v_enable) {
+        return IQS9151_SCROLL_SNAP_NONE;
+    }
+
+    int32_t s = 0;
+    int32_t c = 16384;
+    if (rt->rotation_deg != 0) {
+        iqs9151_sincos_q14(rt->rotation_deg, &s, &c);
+    }
+
+    const int64_t rot_dx = (int64_t)raw_dx * c - (int64_t)raw_dy * s;
+    const int64_t rot_dy = (int64_t)raw_dx * s + (int64_t)raw_dy * c;
+    const int64_t abs_rx = iqs9151_abs64(rot_dx);
+    const int64_t abs_ry = iqs9151_abs64(rot_dy);
+
+    if (abs_rx == 0 && abs_ry == 0) {
+        return IQS9151_SCROLL_SNAP_NONE;
+    }
+
+    const uint8_t angle = (uint8_t)CLAMP(rt->scroll_snap_angle_deg, 1U, 45U);
+    const int64_t sin_th = iqs9151_sin_q14[angle];
+    const int64_t cos_th = iqs9151_sin_q14[90U - angle];
+
+    if (abs_ry >= abs_rx) {
+        if (abs_rx * cos_th <= abs_ry * sin_th) {
+            return IQS9151_SCROLL_SNAP_Y;
+        }
+    } else {
+        if (abs_ry * cos_th <= abs_rx * sin_th) {
+            return IQS9151_SCROLL_SNAP_X;
+        }
+    }
+
+    return IQS9151_SCROLL_SNAP_NONE;
+}
+
 static void iqs9151_transform_xy(int32_t in_x, int32_t in_y, int16_t rotation_deg,
                                  int16_t speed_pct, bool inv_x, bool inv_y,
                                  int32_t *rem_x, int32_t *rem_y,
@@ -769,7 +852,8 @@ static void iqs9151_emit_scroll_rel(struct iqs9151_data *data, const struct devi
 
     int16_t out_x = 0;
     int16_t out_y = 0;
-    iqs9151_transform_xy(dx, dy, rt.rotation_deg, rt.scroll_speed_pct,
+    /* Scroll deltas are already rotated & axis-snapped in iqs9151_two_finger_update(). */
+    iqs9151_transform_xy(dx, dy, 0, rt.scroll_speed_pct,
                          rt.scroll_invert_x, rt.scroll_invert_y,
                          &data->scroll_scale_rem_x, &data->scroll_scale_rem_y,
                          &out_x, &out_y);
@@ -1313,6 +1397,7 @@ static void iqs9151_two_finger_reset(struct iqs9151_two_finger_state *state) {
     state->distance_last = 0;
     state->pinch_wheel_remainder = 0;
     state->mode = IQS9151_2F_MODE_NONE;
+    state->scroll_snap_axis = IQS9151_SCROLL_SNAP_NONE;
 }
 
 static void iqs9151_two_finger_result_reset(struct iqs9151_two_finger_result *result) {
@@ -1526,6 +1611,7 @@ static void iqs9151_two_finger_update(struct iqs9151_data *data,
         state->distance_delta = 0;
         state->pinch_wheel_remainder = 0;
         state->mode = IQS9151_2F_MODE_NONE;
+        state->scroll_snap_axis = IQS9151_SCROLL_SNAP_NONE;
         if (have_xy) {
             state->centroid_last_x = ((int32_t)f1x + (int32_t)f2x) / 2;
             state->centroid_last_y = ((int32_t)f1y + (int32_t)f2y) / 2;
@@ -1594,6 +1680,12 @@ static void iqs9151_two_finger_update(struct iqs9151_data *data,
 
             if (scroll_enabled && abs_center >= rt.scroll_start_move) {
                 state->mode = IQS9151_2F_MODE_SCROLL;
+                state->scroll_snap_axis = iqs9151_detect_scroll_snap_axis(
+                    state->centroid_dx, state->centroid_dy, &rt);
+                data->scroll_rot_rem_x = 0;
+                data->scroll_rot_rem_y = 0;
+                data->scroll_scale_rem_x = 0;
+                data->scroll_scale_rem_y = 0;
                 result->scroll_started = true;
                 state->tap_candidate = false;
             } else if (rt.pinch_enable &&
@@ -1606,12 +1698,18 @@ static void iqs9151_two_finger_update(struct iqs9151_data *data,
         }
 
         if (state->mode == IQS9151_2F_MODE_SCROLL) {
+            int16_t rot_x = 0;
+            int16_t rot_y = 0;
+
+            iqs9151_rotate_xy_q14(step_x, step_y, rt.rotation_deg,
+                                  &data->scroll_rot_rem_x, &data->scroll_rot_rem_y,
+                                  &rot_x, &rot_y);
             result->scroll_active = true;
-            if (rt.scroll_h_enable) {
-                result->scroll_x = (int16_t)CLAMP(step_x, INT16_MIN, INT16_MAX);
+            if (rt.scroll_h_enable && state->scroll_snap_axis != IQS9151_SCROLL_SNAP_Y) {
+                result->scroll_x = rot_x;
             }
-            if (rt.scroll_v_enable) {
-                result->scroll_y = (int16_t)CLAMP(step_y, INT16_MIN, INT16_MAX);
+            if (rt.scroll_v_enable && state->scroll_snap_axis != IQS9151_SCROLL_SNAP_X) {
+                result->scroll_y = rot_y;
             }
         } else if (state->mode == IQS9151_2F_MODE_PINCH) {
             const int32_t wheel_div =
@@ -2291,6 +2389,10 @@ static bool iqs9151_handle_show_reset(struct iqs9151_data *data,
     iqs9151_ema_reset(&data->cursor_ema_x_fp, &data->cursor_ema_y_fp);
     iqs9151_motion_history_reset(&data->scroll_motion_history);
     iqs9151_motion_history_reset(&data->cursor_motion_history);
+    data->scroll_rot_rem_x = 0;
+    data->scroll_rot_rem_y = 0;
+    data->scroll_scale_rem_x = 0;
+    data->scroll_scale_rem_y = 0;
     memset(&data->prev_frame, 0, sizeof(data->prev_frame));
     return true;
 }
