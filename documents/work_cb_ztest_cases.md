@@ -33,7 +33,7 @@
   - `THREE_FINGER_*_LEAD_MAX_MS = 120`
   - `THREE_FINGER_RELEASE_PENDING_MAX_MS = 150`
 
-## ケース一覧（54件）
+## ケース一覧
 
 |No.|テスト名|主な確認点|
 | - | - | - |
@@ -91,8 +91,8 @@
 |52|`test_two_finger_tapdrag_lock_auto_releases_on_inactivity_timeout`|2F ロック発動後、無操作タイムアウトで BTN1 自動解放|
 |53|`test_three_finger_tapdrag_lock_engages_across_three_to_one_unlocks_and_times_out`|3F TapDrag ロックが `3->1` 通算時間で発動・タップ解除・無操作タイムアウト解除|
 |54|`test_two_and_three_finger_short_tapdrag_below_lock_threshold_releases`|2F/3F TapDrag でロック閾値未満の短ドラッグは即 BTN1/BTN2 解放|
-
-注: テスト総数は `54` 件です（2026-12-13 時点）。
+|55|`test_touch_tracks_first_and_last_finger`|最初の接触と最後の指の離脱で `BTN_TOUCH` の押下/解放、`SHOW_RESET` 時の解放と再接触、無効時は出力なし|
+|56|`test_event_mode_preserves_settings_and_enables_touch_if_requested`|既存の設定を保ち、タッチ出力が有効なときだけ `TP_TOUCH_EVENT_EN` をセット|
 
 ## 補足
 
@@ -115,5 +115,18 @@ west build -p always -b native_sim/native/64 zmk-driver-iqs9151/tests/iqs9151_wo
 # Zephyr 3.5 環境（ZMK v0.3.0 等）
 cd zmk
 west build -p -b native_sim_64 ../ShiniNet/zmk-driver-iqs9151/tests/iqs9151_work_cb -d ../artifacts/iqs9151_work_cb_test
+west build -d ../artifacts/iqs9151_work_cb_test -t run
+```
+
+タッチ出力を無効にして検証する場合は、ビルドコマンドの末尾に `-- -DTEST_REPORT_TOUCH=OFF` を追加します。
+
+```bash
+# Zephyr 4.1 環境
+west build -p always -b native_sim/native/64 zmk-driver-iqs9151/tests/iqs9151_work_cb -d build/iqs9151_work_cb_test -- -DTEST_REPORT_TOUCH=OFF
+./build/iqs9151_work_cb_test/zephyr/zephyr.exe
+
+# Zephyr 3.5 環境
+cd zmk
+west build -p -b native_sim_64 ../ShiniNet/zmk-driver-iqs9151/tests/iqs9151_work_cb -d ../artifacts/iqs9151_work_cb_test -- -DTEST_REPORT_TOUCH=OFF
 west build -d ../artifacts/iqs9151_work_cb_test -t run
 ```
