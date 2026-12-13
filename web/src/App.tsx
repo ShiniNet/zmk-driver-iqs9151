@@ -593,119 +593,186 @@ function StudioWorkspace({ demoMode, lang, deviceName, onDisconnect }: StudioWor
   );
 }
 
+interface AppHeaderProps {
+  lang: Lang;
+  isLiveConnected: boolean;
+  onDisconnect?: () => void;
+  onToggleLang: () => void;
+}
+
+function AppHeader({ lang, isLiveConnected, onDisconnect, onToggleLang }: AppHeaderProps) {
+  const handleDyaStudioClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    if (!isLiveConnected) return;
+    const ok = window.confirm(
+      lang === "ja"
+        ? "現在キーボードに接続中です。DYA Studio とは同時使用できないため、切断してから DYA Studio を開きますか？"
+        : "A keyboard is currently connected. Since this tool cannot be used simultaneously with DYA Studio, disconnect first and open DYA Studio?",
+    );
+    if (!ok) {
+      e.preventDefault();
+      return;
+    }
+    onDisconnect?.();
+  };
+
+  return (
+    <header className="app-header">
+      <div className="brand">
+        <div className="brand-badge">IQS9151</div>
+        <div>
+          <h1>IQS9151 Trackpad Studio</h1>
+          <p className="brand-sub">
+            {lang === "ja"
+              ? "IQS9151 / ZMK トラックパッド専用コンフィグ Web UI"
+              : "Dedicated Trackpad Configuration Studio for IQS9151 & ZMK"}
+          </p>
+        </div>
+      </div>
+      <div className="header-controls">
+        <a
+          className="btn btn-ghost btn-sm"
+          href="https://studio.dya.cormoran.works/"
+          target="_blank"
+          rel="noopener noreferrer"
+          title={
+            lang === "ja"
+              ? "DYA Studio とは同時接続できません（使用前に切断してください）"
+              : "Cannot be connected simultaneously with DYA Studio (disconnect before use)"
+          }
+          onClick={handleDyaStudioClick}
+        >
+          DYA Studio ↗
+        </a>
+        <button
+          type="button"
+          className="btn btn-secondary btn-sm"
+          onClick={onToggleLang}
+        >
+          {lang === "ja" ? "EN" : "日本語"}
+        </button>
+      </div>
+    </header>
+  );
+}
+
 export function App() {
   const [lang, setLang] = useState<Lang>(detectInitialLang);
   const [demoMode, setDemoMode] = useState(false);
 
-  return (
-    <div className="app-shell">
-      <header className="app-header">
-        <div className="brand">
-          <div className="brand-badge">IQS9151</div>
-          <div>
-            <h1>IQS9151 Trackpad Studio</h1>
-            <p className="brand-sub">
-              {lang === "ja"
-                ? "IQS9151 / ZMK トラックパッド専用コンフィグ Web UI"
-                : "Dedicated Trackpad Configuration Studio for IQS9151 & ZMK"}
-            </p>
-          </div>
-        </div>
-        <div className="header-controls">
-          <a
-            className="btn btn-ghost btn-sm"
-            href="https://studio.dya.cormoran.works/"
-            target="_blank"
-            rel="noreferrer"
-          >
-            DYA Studio ↗
-          </a>
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            onClick={() => setLang((prev) => (prev === "ja" ? "en" : "ja"))}
-          >
-            {lang === "ja" ? "EN" : "日本語"}
-          </button>
-        </div>
-      </header>
+  const toggleLang = () => setLang((prev) => (prev === "ja" ? "en" : "ja"));
 
-      <main className="app-main">
-        {demoMode ? (
+  if (demoMode) {
+    return (
+      <div className="app-shell">
+        <AppHeader lang={lang} isLiveConnected={false} onToggleLang={toggleLang} />
+        <main className="app-main">
           <StudioWorkspace
             demoMode
             lang={lang}
             deviceName="IQS9151 Keyboard (Demo)"
             onDisconnect={() => setDemoMode(false)}
           />
-        ) : (
-          <ZMKConnection
-            renderDisconnected={({ connect, isLoading, error }) => (
-              <section className="connect-card card">
-                <h2>
-                  {lang === "ja" ? "キーボードへ接続" : "Connect Your Keyboard"}
-                </h2>
-                <p className="muted">
-                  {lang === "ja"
-                    ? "USB または Bluetooth（BLE）でキーボードへ接続し、トラックパッドの感度・回転・慣性・ジェスチャーをリアルタイムに調整できます（スプリット構成では複数ノードの個別／連動設定に対応）。"
-                    : "Connect via USB or Bluetooth (BLE) to tune trackpad sensitivity, rotation, inertia, and multi-finger gestures in real time (supports individual and synced configuration across split nodes)."}
-                </p>
+        </main>
+      </div>
+    );
+  }
 
-                {error && <div className="alert alert-error">{error}</div>}
+  return (
+    <ZMKConnection
+      renderDisconnected={({ connect, isLoading, error }) => (
+        <div className="app-shell">
+          <AppHeader lang={lang} isLiveConnected={false} onToggleLang={toggleLang} />
+          <main className="app-main">
+            <section className="connect-card card">
+              <h2>
+                {lang === "ja" ? "キーボードへ接続" : "Connect Your Keyboard"}
+              </h2>
+              <p className="muted">
+                {lang === "ja"
+                  ? "USB または Bluetooth（BLE）でキーボードへ接続し、トラックパッドの感度・回転・慣性・ジェスチャーをリアルタイムに調整できます（スプリット構成では複数ノードの個別／連動設定に対応）。"
+                  : "Connect via USB or Bluetooth (BLE) to tune trackpad sensitivity, rotation, inertia, and multi-finger gestures in real time (supports individual and synced configuration across split nodes)."}
+              </p>
 
-                <div className="connect-buttons">
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-lg"
-                    disabled={isLoading}
-                    onClick={() => void connect(serial_connect)}
-                  >
-                    {isLoading
-                      ? lang === "ja"
-                        ? "接続中..."
-                        : "Connecting..."
-                      : lang === "ja"
-                        ? "USB (Serial) で接続"
-                        : "Connect via USB"}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-lg"
-                    disabled={isLoading}
-                    onClick={() => void connect(gatt_connect)}
-                  >
-                    {lang === "ja" ? "Bluetooth (BLE) で接続" : "Connect via Bluetooth"}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-lg"
-                    disabled={isLoading}
-                    onClick={() => setDemoMode(true)}
-                  >
-                    {lang === "ja" ? "デモモードで試す" : "Try Demo Mode"}
-                  </button>
+              {error && (
+                <div className="alert alert-error connect-error">
+                  <div>{error}</div>
+                  <div className="alert-hint">
+                    {lang === "ja"
+                      ? "※ DYA Studio などの他タブ・アプリがキーボードに接続中の場合、ポート競合により接続できません。先に切断またはタブを閉じてから再試行してください。"
+                      : "* If DYA Studio or another tab/app is connected to the keyboard, a port conflict will prevent connection. Disconnect or close it first, then retry."}
+                  </div>
                 </div>
+              )}
 
-                <div className="connect-tip">
-                  <strong>{lang === "ja" ? "ヒント:" : "Tip:"}</strong>{" "}
-                  {lang === "ja"
-                    ? "BLE 経由で接続する場合は、キーボードの Studio Unlock キー（&studio_unlock）を押してから「Bluetooth (BLE) で接続」をクリックしてください。Chrome / Edge 推奨。"
-                    : "For BLE connection, press your keyboard's Studio Unlock key (&studio_unlock) before clicking Connect via Bluetooth. Chrome or Edge is recommended."}
-                </div>
-              </section>
-            )}
-            renderConnected={({ disconnect, deviceName }) => (
-              <StudioWorkspace
-                demoMode={false}
-                lang={lang}
-                deviceName={deviceName}
-                onDisconnect={disconnect}
-              />
-            )}
+              <div className="connect-buttons">
+                <button
+                  type="button"
+                  className="btn btn-primary btn-lg"
+                  disabled={isLoading}
+                  onClick={() => void connect(serial_connect)}
+                >
+                  {isLoading
+                    ? lang === "ja"
+                      ? "接続中..."
+                      : "Connecting..."
+                    : lang === "ja"
+                      ? "USB (Serial) で接続"
+                      : "Connect via USB"}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-lg"
+                  disabled={isLoading}
+                  onClick={() => void connect(gatt_connect)}
+                >
+                  {lang === "ja" ? "Bluetooth (BLE) で接続" : "Connect via Bluetooth"}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-lg"
+                  disabled={isLoading}
+                  onClick={() => setDemoMode(true)}
+                >
+                  {lang === "ja" ? "デモモードで試す" : "Try Demo Mode"}
+                </button>
+              </div>
+
+              <div className="connect-warning" role="note">
+                <strong>{lang === "ja" ? "注意:" : "Note:"}</strong>{" "}
+                {lang === "ja"
+                  ? "DYA Studio（および ZMK Studio・シリアルモニタ等の他ツール）とはポートが競合するため同時使用できません。接続前に DYA Studio 側で切断するか、タブを閉じてから接続してください。"
+                  : "This tool cannot be used simultaneously with DYA Studio (or other tools such as ZMK Studio or serial monitors) due to port conflicts. Please disconnect in DYA Studio or close its tab before connecting."}
+              </div>
+
+              <div className="connect-tip">
+                <strong>{lang === "ja" ? "ヒント:" : "Tip:"}</strong>{" "}
+                {lang === "ja"
+                  ? "BLE 経由で接続する場合は、キーボードの Studio Unlock キー（&studio_unlock）を押してから「Bluetooth (BLE) で接続」をクリックしてください。Chrome / Edge 推奨。"
+                  : "For BLE connection, press your keyboard's Studio Unlock key (&studio_unlock) before clicking Connect via Bluetooth. Chrome or Edge is recommended."}
+              </div>
+            </section>
+          </main>
+        </div>
+      )}
+      renderConnected={({ disconnect, deviceName }) => (
+        <div className="app-shell">
+          <AppHeader
+            lang={lang}
+            isLiveConnected
+            onDisconnect={disconnect}
+            onToggleLang={toggleLang}
           />
-        )}
-      </main>
-    </div>
+          <main className="app-main">
+            <StudioWorkspace
+              demoMode={false}
+              lang={lang}
+              deviceName={deviceName}
+              onDisconnect={disconnect}
+            />
+          </main>
+        </div>
+      )}
+    />
   );
 }
 
