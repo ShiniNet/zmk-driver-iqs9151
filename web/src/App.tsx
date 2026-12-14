@@ -167,6 +167,10 @@ interface StudioWorkspaceProps {
 function StudioWorkspace({ demoMode, lang, deviceName, onDisconnect }: StudioWorkspaceProps) {
   const {
     isSupported,
+    lockState,
+    isLocked,
+    canEdit,
+    isCheckingLock,
     isLoading,
     isMutating,
     error,
@@ -175,6 +179,7 @@ function StudioWorkspace({ demoMode, lang, deviceName, onDisconnect }: StudioWor
     valuesBySource,
     pendingCount,
     hasUnsavedForSource,
+    refreshLockState,
     loadSettings,
     updateSetting,
     saveAll,
@@ -182,7 +187,7 @@ function StudioWorkspace({ demoMode, lang, deviceName, onDisconnect }: StudioWor
     resetAll,
     exportJson,
     importJson,
-  } = useIqs9151Settings(demoMode);
+  } = useIqs9151Settings(demoMode, lang);
 
   const [activeTab, setActiveTab] = useState<ActiveTab>("pointer");
   const [selectedSource, setSelectedSource] = useState<number>(SOURCE_CENTRAL);
@@ -245,6 +250,8 @@ function StudioWorkspace({ demoMode, lang, deviceName, onDisconnect }: StudioWor
     return grouped;
   }, []);
 
+  const editDisabled = isMutating || !canEdit;
+
   const renderSectionItems = (items: SettingSchemaItem[]) =>
     items.map((item) => (
       <SettingControlRow
@@ -255,12 +262,13 @@ function StudioWorkspace({ demoMode, lang, deviceName, onDisconnect }: StudioWor
         defaultValue={getDefault(item)}
         hasUnsaved={isRowUnsaved(item.key)}
         sidesDiffer={doesRowDifferAcrossSides(item.key)}
-        disabled={isMutating || isDependencyDisabled(item)}
+        disabled={editDisabled || isDependencyDisabled(item)}
         onChange={(val, immediate) => updateSetting(item.key, val, effectiveTarget, immediate)}
       />
     ));
 
   const unsavedAny = hasUnsavedForSource(effectiveTarget);
+  const unsavedAnyNode = hasUnsavedForSource(SOURCE_ALL);
 
   const handleExport = () => {
     const blob = new Blob([exportJson()], { type: "application/json" });
@@ -310,8 +318,27 @@ function StudioWorkspace({ demoMode, lang, deviceName, onDisconnect }: StudioWor
       <section className="toolbar card">
         <div className="toolbar-top">
           <div className="device-pill">
-            <span className={`dot ${demoMode ? "dot-demo" : "dot-live"}`} />
+            <span
+              className={`dot ${
+                demoMode ? "dot-demo" : isLocked ? "dot-locked" : "dot-live"
+              }`}
+            />
             <strong>{deviceName || (demoMode ? "IQS9151 Keyboard (Demo)" : "Connected Device")}</strong>
+            {!demoMode && lockState === "locked" && (
+              <span className="lock-pill lock-pill-locked">
+                {lang === "ja" ? "🔒 ロック中（閲覧専用）" : "🔒 Locked (Read-Only)"}
+              </span>
+            )}
+            {!demoMode && lockState === "unlocked" && (
+              <span className="lock-pill lock-pill-unlocked">
+                {lang === "ja" ? "🔓 編集可能" : "🔓 Unlocked"}
+              </span>
+            )}
+            {!demoMode && lockState === "unknown" && (
+              <span className="lock-pill lock-pill-checking">
+                {lang === "ja" ? "ロック状態を確認中..." : "Checking lock state..."}
+              </span>
+            )}
             {!hasMultipleSides && sources.length === 1 && sources[0] !== SOURCE_CENTRAL && (
               <span className="sync-tag">{sourceDisplayName(sources[0], lang)}</span>
             )}
@@ -347,8 +374,8 @@ function StudioWorkspace({ demoMode, lang, deviceName, onDisconnect }: StudioWor
         <div className="toolbar-actions">
           <button
             type="button"
-            className={`btn ${unsavedAny ? "btn-primary pulse" : "btn-primary"}`}
-            disabled={isLoading || isMutating}
+            className={`btn ${unsavedAny && canEdit ? "btn-primary pulse" : "btn-primary"}`}
+            disabled={isLoading || isMutating || !canEdit}
             onClick={() => void saveAll(effectiveTarget)}
           >
             {lang === "ja" ? "Flash へ保存 (Save)" : "Save to Flash"}
@@ -356,7 +383,7 @@ function StudioWorkspace({ demoMode, lang, deviceName, onDisconnect }: StudioWor
           <button
             type="button"
             className="btn btn-secondary"
-            disabled={isLoading || isMutating || !unsavedAny}
+            disabled={isLoading || isMutating || !canEdit || !unsavedAny}
             onClick={() => void discardAll(effectiveTarget)}
           >
             {lang === "ja" ? "変更を破棄" : "Discard"}
@@ -372,7 +399,7 @@ function StudioWorkspace({ demoMode, lang, deviceName, onDisconnect }: StudioWor
           <button
             type="button"
             className="btn btn-danger"
-            disabled={isLoading || isMutating}
+            disabled={isLoading || isMutating || !canEdit}
             onClick={() => {
               const targetLabel = sourceDisplayName(effectiveTarget, lang);
               const ok = window.confirm(
@@ -392,6 +419,7 @@ function StudioWorkspace({ demoMode, lang, deviceName, onDisconnect }: StudioWor
           <button
             type="button"
             className="btn btn-ghost"
+            disabled={isLoading || isMutating || !canEdit}
             onClick={() => fileInputRef.current?.click()}
           >
             {lang === "ja" ? "JSON 読込" : "Import JSON"}
@@ -412,15 +440,55 @@ function StudioWorkspace({ demoMode, lang, deviceName, onDisconnect }: StudioWor
           </button>
         </div>
 
-        <p className="ram-hint">
-          {lang === "ja"
-            ? "スライダーやスイッチを動かすと即座に RAM へ反映され実機で試せます。設定を電源オフ後も保持するには「Flash へ保存」を押してください。"
-            : "Changes apply immediately to RAM for live testing. Click Save to Flash to persist across reboots."}
-        </p>
+        {!isLocked && (
+          <p className="ram-hint">
+            {lang === "ja"
+              ? "スライダーやスイッチを動かすと即座に RAM へ反映され実機で試せます。設定を電源オフ後も保持するには「Flash へ保存」を押してください。"
+              : "Changes apply immediately to RAM for live testing. Click Save to Flash to persist across reboots."}
+          </p>
+        )}
 
         {error && <div className="alert alert-error">{error}</div>}
         {statusMessage && !error && <div className="alert alert-ok">{statusMessage}</div>}
       </section>
+
+      {isLocked && (
+        <section className="lock-banner" role="alert" aria-live="polite">
+          <div className="lock-banner-body">
+            <div className="lock-banner-title">
+              {lang === "ja"
+                ? "🔒 キーボードがロックされています（閲覧専用）"
+                : "🔒 Keyboard is Locked (Read-Only)"}
+            </div>
+            <p className="lock-banner-text">
+              {lang === "ja"
+                ? "現在の設定値を確認できますが、変更・保存するにはキーボードの Studio Unlock キー（&studio_unlock）を押してください。解除されると自動的に編集可能になります。"
+                : "You can inspect current values, but editing and saving are disabled while locked. Press your keyboard's Studio Unlock key (&studio_unlock) to unlock automatically."}
+            </p>
+            {unsavedAnyNode && (
+              <p className="lock-banner-sub">
+                {lang === "ja"
+                  ? "※ 未保存の変更はキーボードの RAM に保持されています。再度 Studio Unlock キーを押すと編集・Flash への保存を再開できます。"
+                  : "* Unsaved changes are still held in keyboard RAM. Press Studio Unlock again to resume editing or save to Flash."}
+              </p>
+            )}
+          </div>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm lock-banner-action"
+            disabled={isCheckingLock}
+            onClick={() => void refreshLockState()}
+          >
+            {isCheckingLock
+              ? lang === "ja"
+                ? "確認中..."
+                : "Checking..."
+              : lang === "ja"
+                ? "状態を再確認"
+                : "Check Status"}
+          </button>
+        </section>
+      )}
 
       <nav className="tab-bar" role="tablist">
         <button
@@ -483,6 +551,7 @@ function StudioWorkspace({ demoMode, lang, deviceName, onDisconnect }: StudioWor
                         key={angle}
                         type="button"
                         className={`pill-btn ${rotationValue === angle ? "active" : ""}`}
+                        disabled={editDisabled}
                         onClick={() =>
                           updateSetting("ptr_rotation_deg", angle, effectiveTarget, true)
                         }
@@ -747,8 +816,8 @@ export function App() {
               <div className="connect-tip">
                 <strong>{lang === "ja" ? "ヒント:" : "Tip:"}</strong>{" "}
                 {lang === "ja"
-                  ? "BLE 経由で接続する場合は、キーボードの Studio Unlock キー（&studio_unlock）を押してから「Bluetooth (BLE) で接続」をクリックしてください。Chrome / Edge 推奨。"
-                  : "For BLE connection, press your keyboard's Studio Unlock key (&studio_unlock) before clicking Connect via Bluetooth. Chrome or Edge is recommended."}
+                  ? "BLE 経由で接続する場合は接続前に、USB 経由で接続する場合は設定を変更する前に、キーボードの Studio Unlock キー（&studio_unlock）を押してください。Chrome / Edge 推奨。"
+                  : "Press your keyboard's Studio Unlock key (&studio_unlock) before connecting via BLE, or before editing settings over USB. Chrome or Edge is recommended."}
               </div>
             </section>
           </main>

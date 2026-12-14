@@ -1,4 +1,7 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { call_rpc, MetaError } from "@zmkfirmware/zmk-studio-ts-client";
+import { LockState } from "@zmkfirmware/zmk-studio-ts-client/core";
+import { ErrorConditions } from "@zmkfirmware/zmk-studio-ts-client/meta";
 import { ZMKAppContext, ZMKCustomSubsystem } from "@cormoran/zmk-studio-react-hook";
 import {
   Notification as SettingsNotification,
@@ -13,10 +16,13 @@ import {
   IQS9151_SETTINGS_SCHEMA,
   IQS9151_SUBSYSTEM_ID,
   SCHEMA_BY_KEY,
+  type Lang,
 } from "./settingsSchema";
 
 export const SOURCE_CENTRAL = 0;
 export const SOURCE_ALL = 0xffffffff;
+
+export type StudioLockState = "unknown" | "locked" | "unlocked";
 
 export interface SettingEntry {
   key: string;
@@ -77,11 +83,52 @@ function withTimeout<T>(promise: Promise<T>, ms: number, msg: string): Promise<T
   });
 }
 
-export function useIqs9151Settings(demoMode: boolean) {
+function toStudioLockState(state: LockState | undefined): StudioLockState {
+  if (state === LockState.ZMK_STUDIO_CORE_LOCK_STATE_LOCKED) return "locked";
+  if (state === LockState.ZMK_STUDIO_CORE_LOCK_STATE_UNLOCKED) return "unlocked";
+  return "unknown";
+}
+
+class SettingWriteRejectedError extends Error {
+  readonly isLockError: boolean;
+  constructor(message: string, isLockError = false) {
+    super(message);
+    this.name = "SettingWriteRejectedError";
+    this.isLockError = isLockError;
+  }
+}
+
+function isLockRelatedError(err: unknown): boolean {
+  if (err instanceof SettingWriteRejectedError) return err.isLockError;
+  if (err instanceof MetaError && err.condition === ErrorConditions.UNLOCK_REQUIRED) {
+    return true;
+  }
+  const msg = err instanceof Error ? err.message : String(err);
+  return /unlock|locked|permission|denied|unauthoriz|secure/i.test(msg);
+}
+
+function formatLockedMessage(lang: Lang): string {
+  return lang === "ja"
+    ? "キーボードがロックされているため変更を反映できません。キーボードの Studio Unlock キー（&studio_unlock）を押してから再度お試しください。"
+    : "Keyboard is locked so changes cannot be applied. Press your keyboard's Studio Unlock key (&studio_unlock) and try again.";
+}
+
+function formatRpcError(err: unknown, lang: Lang): string {
+  if (isLockRelatedError(err)) {
+    return formatLockedMessage(lang);
+  }
+  return err instanceof Error ? err.message : String(err);
+}
+
+export function useIqs9151Settings(demoMode: boolean, lang: Lang) {
   const zmkApp = useContext(ZMKAppContext);
   const [valuesBySource, setValuesBySource] = useState<SourceValuesMap>(() =>
     demoMode ? buildDemoState() : {},
   );
+  const [lockState, setLockState] = useState<StudioLockState>(() =>
+    demoMode ? "unlocked" : "unknown",
+  );
+  const [isCheckingLock, setIsCheckingLock] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [isMutating, setIsMutating] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -89,6 +136,11 @@ export function useIqs9151Settings(demoMode: boolean) {
   const [pendingKeys, setPendingKeys] = useState<Record<string, boolean>>({});
   const debounceTimers = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
   const loadSeqRef = useRef(0);
+  const lockSeqRef = useRef(0);
+  const lockStateRef = useRef<StudioLockState>(lockState);
+  const langRef = useRef<Lang>(lang);
+  langRef.current = lang;
+  lockStateRef.current = lockState;
 
   const connection = zmkApp?.state.connection ?? null;
   const onNotification = zmkApp?.onNotification;
@@ -97,16 +149,26 @@ export function useIqs9151Settings(demoMode: boolean) {
   const isConnected = demoMode || Boolean(connection);
   const isSupported =
     demoMode || (customSettingsSubIndex !== undefined && iqsSubIndex !== undefined);
+  const isSupportedRef = useRef(isSupported);
+  isSupportedRef.current = isSupported;
+  const isLocked = !demoMode && lockState === "locked";
+  const canEdit = demoMode || lockState === "unlocked";
 
   useEffect(() => {
     if (demoMode) {
       loadSeqRef.current += 1;
+      lockSeqRef.current += 1;
       setValuesBySource(buildDemoState());
+      setLockState("unlocked");
+      setIsCheckingLock(false);
       setIsLoading(false);
       setError(null);
     } else if (!connection) {
       loadSeqRef.current += 1;
+      lockSeqRef.current += 1;
       setValuesBySource({});
+      setLockState("unknown");
+      setIsCheckingLock(false);
       setIsLoading(false);
       setError(null);
       setStatusMessage(null);
@@ -120,6 +182,46 @@ export function useIqs9151Settings(demoMode: boolean) {
       timers.clear();
     };
   }, []);
+
+  const refreshLockState = useCallback(async (): Promise<StudioLockState> => {
+    if (demoMode) {
+      setLockState("unlocked");
+      return "unlocked";
+    }
+    if (!connection) {
+      setLockState("unknown");
+      return "unknown";
+    }
+    const seq = ++lockSeqRef.current;
+    setIsCheckingLock(true);
+    try {
+      const response = await withTimeout(
+        call_rpc(connection, { core: { getLockState: true } }),
+        RPC_TIMEOUT_MS,
+        "Timed out checking keyboard lock state.",
+      );
+      if (lockSeqRef.current !== seq) {
+        return lockStateRef.current;
+      }
+      const next = toStudioLockState(response.core?.getLockState);
+      setLockState(next);
+      return next;
+    } catch (err) {
+      if (lockSeqRef.current !== seq) {
+        return lockStateRef.current;
+      }
+      if (err instanceof MetaError && err.condition === ErrorConditions.RPC_NOT_FOUND) {
+        setLockState("unlocked");
+        return "unlocked";
+      }
+      console.warn("Failed to query Studio lock state:", err);
+      return lockStateRef.current;
+    } finally {
+      if (lockSeqRef.current === seq) {
+        setIsCheckingLock(false);
+      }
+    }
+  }, [demoMode, connection]);
 
   const callRpc = useCallback(
     async (request: Request): Promise<Response> => {
@@ -145,7 +247,7 @@ export function useIqs9151Settings(demoMode: boolean) {
     [connection, customSettingsSubIndex],
   );
 
-  const loadSettings = useCallback(async () => {
+  const loadSettings = useCallback(async (options?: { preserveError?: boolean }) => {
     if (demoMode) {
       setStatusMessage("Demo settings loaded.");
       return;
@@ -156,7 +258,9 @@ export function useIqs9151Settings(demoMode: boolean) {
 
     const seq = ++loadSeqRef.current;
     setIsLoading(true);
-    setError(null);
+    if (!options?.preserveError) {
+      setError(null);
+    }
 
     const collected: Setting[] = [];
     let quietTimer: ReturnType<typeof setTimeout> | undefined;
@@ -246,7 +350,7 @@ export function useIqs9151Settings(demoMode: boolean) {
       setValuesBySource(nextMap);
     } catch (err) {
       if (loadSeqRef.current === seq) {
-        setError(err instanceof Error ? err.message : String(err));
+        setError(formatRpcError(err, langRef.current));
       }
     } finally {
       if (quietTimer) clearTimeout(quietTimer);
@@ -256,6 +360,57 @@ export function useIqs9151Settings(demoMode: boolean) {
       }
     }
   }, [demoMode, onNotification, customSettingsSubIndex, iqsSubIndex, callRpc]);
+
+  const loadSettingsRef = useRef(loadSettings);
+  loadSettingsRef.current = loadSettings;
+
+  useEffect(() => {
+    if (demoMode) {
+      setLockState("unlocked");
+      return;
+    }
+    if (!connection || !onNotification) {
+      setLockState("unknown");
+      return;
+    }
+
+    let cancelled = false;
+    setLockState("unknown");
+
+    const unsubscribe = onNotification({
+      type: "core",
+      callback: (coreNotif) => {
+        if (cancelled || coreNotif.lockStateChanged === undefined) return;
+        lockSeqRef.current += 1;
+        const next = toStudioLockState(coreNotif.lockStateChanged);
+        const prev = lockStateRef.current;
+        setLockState(next);
+
+        if (next === "locked") {
+          debounceTimers.current.forEach((t) => clearTimeout(t));
+          debounceTimers.current.clear();
+          setStatusMessage(null);
+        } else if (next === "unlocked" && prev === "locked") {
+          setError(null);
+          setStatusMessage(
+            langRef.current === "ja"
+              ? "ロックが解除されました。トラックパッド設定を編集できます。"
+              : "Keyboard unlocked. You can now edit trackpad settings.",
+          );
+          if (isSupportedRef.current) {
+            void loadSettingsRef.current();
+          }
+        }
+      },
+    });
+
+    void refreshLockState();
+
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [demoMode, connection, onNotification, refreshLockState]);
 
   useEffect(() => {
     if (!demoMode && isSupported) {
@@ -271,7 +426,12 @@ export function useIqs9151Settings(demoMode: boolean) {
   }, [valuesBySource]);
 
   const writeSettingImmediate = useCallback(
-    async (key: string, value: boolean | number, targetSource: number) => {
+    async (
+      key: string,
+      value: boolean | number,
+      targetSource: number,
+      options?: { rethrow?: boolean },
+    ) => {
       const schema = SCHEMA_BY_KEY[key];
       if (!schema) return;
 
@@ -300,12 +460,18 @@ export function useIqs9151Settings(demoMode: boolean) {
       }
 
       if (iqsSubIndex === undefined) return;
+      if (lockStateRef.current !== "unlocked") {
+        const err = new SettingWriteRejectedError(formatLockedMessage(langRef.current), true);
+        setError(err.message);
+        if (options?.rethrow) throw err;
+        return;
+      }
 
       const timerId = `${targetSource}:${key}`;
       setPendingKeys((p) => ({ ...p, [timerId]: true }));
       setError(null);
       try {
-        await callRpc(
+        const res = await callRpc(
           Request.create({
             writeSetting: {
               setting: {
@@ -321,9 +487,22 @@ export function useIqs9151Settings(demoMode: boolean) {
             },
           }),
         );
+        const targetsLocalCentral =
+          targetSource === SOURCE_CENTRAL || targetSource === SOURCE_ALL;
+        if (targetsLocalCentral && res.status && res.status.affectedCount === 0) {
+          const currentLock = await refreshLockState();
+          throw new SettingWriteRejectedError(
+            res.status.message || "Firmware did not apply the setting change.",
+            currentLock === "locked",
+          );
+        }
       } catch (err) {
-        setError(err instanceof Error ? err.message : String(err));
-        await loadSettings();
+        if (isLockRelatedError(err)) {
+          void refreshLockState();
+        }
+        setError(formatRpcError(err, langRef.current));
+        await loadSettings({ preserveError: true });
+        if (options?.rethrow) throw err;
       } finally {
         setPendingKeys((p) => {
           const copy = { ...p };
@@ -332,13 +511,17 @@ export function useIqs9151Settings(demoMode: boolean) {
         });
       }
     },
-    [demoMode, iqsSubIndex, callRpc, loadSettings],
+    [demoMode, iqsSubIndex, callRpc, loadSettings, refreshLockState],
   );
 
   const updateSetting = useCallback(
     (key: string, value: boolean | number, targetSource: number, immediate = false) => {
       const schema = SCHEMA_BY_KEY[key];
       if (!schema) return;
+      if (!demoMode && lockStateRef.current !== "unlocked") {
+        setError(formatLockedMessage(langRef.current));
+        return;
+      }
 
       // Optimistic local UI update
       setValuesBySource((prev) => {
@@ -411,6 +594,10 @@ export function useIqs9151Settings(demoMode: boolean) {
           return;
         }
         if (iqsSubIndex === undefined) return;
+        if (lockStateRef.current !== "unlocked") {
+          setError(formatLockedMessage(langRef.current));
+          return;
+        }
         await callRpc(
           Request.create({
             saveSettings: {
@@ -422,14 +609,19 @@ export function useIqs9151Settings(demoMode: boolean) {
           }),
         );
         await loadSettings();
-        setStatusMessage("Saved to Flash!");
+        setStatusMessage(
+          langRef.current === "ja" ? "Flash へ保存しました。" : "Saved to Flash!",
+        );
       } catch (err) {
-        setError(err instanceof Error ? err.message : String(err));
+        if (isLockRelatedError(err)) {
+          void refreshLockState();
+        }
+        setError(formatRpcError(err, langRef.current));
       } finally {
         setIsMutating(false);
       }
     },
-    [demoMode, iqsSubIndex, callRpc, loadSettings, flushDebouncedWrites],
+    [demoMode, iqsSubIndex, callRpc, loadSettings, flushDebouncedWrites, refreshLockState],
   );
 
   const discardAll = useCallback(
@@ -446,6 +638,10 @@ export function useIqs9151Settings(demoMode: boolean) {
           return;
         }
         if (iqsSubIndex === undefined) return;
+        if (lockStateRef.current !== "unlocked") {
+          setError(formatLockedMessage(langRef.current));
+          return;
+        }
         await callRpc(
           Request.create({
             discardSettings: {
@@ -457,14 +653,19 @@ export function useIqs9151Settings(demoMode: boolean) {
           }),
         );
         await loadSettings();
-        setStatusMessage("Discarded unsaved changes.");
+        setStatusMessage(
+          langRef.current === "ja" ? "未保存の変更を破棄しました。" : "Discarded unsaved changes.",
+        );
       } catch (err) {
-        setError(err instanceof Error ? err.message : String(err));
+        if (isLockRelatedError(err)) {
+          void refreshLockState();
+        }
+        setError(formatRpcError(err, langRef.current));
       } finally {
         setIsMutating(false);
       }
     },
-    [demoMode, iqsSubIndex, callRpc, loadSettings],
+    [demoMode, iqsSubIndex, callRpc, loadSettings, refreshLockState],
   );
 
   const resetAll = useCallback(
@@ -481,6 +682,10 @@ export function useIqs9151Settings(demoMode: boolean) {
           return;
         }
         if (iqsSubIndex === undefined) return;
+        if (lockStateRef.current !== "unlocked") {
+          setError(formatLockedMessage(langRef.current));
+          return;
+        }
         await callRpc(
           Request.create({
             resetSettings: {
@@ -492,18 +697,30 @@ export function useIqs9151Settings(demoMode: boolean) {
           }),
         );
         await loadSettings();
-        setStatusMessage("Reset to firmware defaults.");
+        setStatusMessage(
+          langRef.current === "ja"
+            ? "ファームウェア初期値に戻しました。"
+            : "Reset to firmware defaults.",
+        );
       } catch (err) {
-        setError(err instanceof Error ? err.message : String(err));
+        if (isLockRelatedError(err)) {
+          void refreshLockState();
+        }
+        setError(formatRpcError(err, langRef.current));
       } finally {
         setIsMutating(false);
       }
     },
-    [demoMode, iqsSubIndex, callRpc, loadSettings],
+    [demoMode, iqsSubIndex, callRpc, loadSettings, refreshLockState],
   );
 
   const importJson = useCallback(
     async (jsonText: string) => {
+      if (!demoMode && lockStateRef.current !== "unlocked") {
+        const msg = formatLockedMessage(langRef.current);
+        setError(msg);
+        throw new SettingWriteRejectedError(msg, true);
+      }
       const parsed = JSON.parse(jsonText) as {
         subsystem?: string;
         sides?: Record<string, Record<string, boolean | number>>;
@@ -513,19 +730,24 @@ export function useIqs9151Settings(demoMode: boolean) {
       }
       setIsMutating(true);
       setError(null);
+      setStatusMessage(null);
       try {
         for (const [srcStr, map] of Object.entries(parsed.sides)) {
           const src = Number(srcStr);
           if (!Number.isInteger(src) || !valuesBySource[src]) continue;
           for (const [key, val] of Object.entries(map)) {
             if (!SCHEMA_BY_KEY[key]) continue;
-            await writeSettingImmediate(key, val, src);
+            await writeSettingImmediate(key, val, src, { rethrow: true });
           }
         }
         if (!demoMode) {
           await loadSettings();
         }
-        setStatusMessage("Imported settings into RAM (click Save to persist).");
+        setStatusMessage(
+          langRef.current === "ja"
+            ? "設定を RAM に読み込みました（保持するには「Flash へ保存」を押してください）。"
+            : "Imported settings into RAM (click Save to persist).",
+        );
       } finally {
         setIsMutating(false);
       }
@@ -566,6 +788,10 @@ export function useIqs9151Settings(demoMode: boolean) {
   return {
     isConnected,
     isSupported,
+    lockState,
+    isLocked,
+    canEdit,
+    isCheckingLock,
     isLoading,
     isMutating,
     error,
@@ -574,6 +800,7 @@ export function useIqs9151Settings(demoMode: boolean) {
     valuesBySource,
     pendingCount: Object.keys(pendingKeys).length,
     hasUnsavedForSource,
+    refreshLockState,
     loadSettings,
     updateSetting,
     saveAll,
