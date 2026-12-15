@@ -150,6 +150,43 @@ config INPUT_IQS9151_SCROLL_INVERT_Y
       Invert vertical 2F scroll direction in the driver.
       Also used as the default value when INPUT_IQS9151_CUSTOM_SETTINGS is enabled.
 
+config INPUT_IQS9151_CURSOR_ACCEL_ENABLE
+    bool "IQS9151 1F cursor acceleration enable"
+    default n
+    help
+      Enable speed-adaptive 1F cursor acceleration curve in the driver.
+      Disabled by default to avoid double acceleration with OS pointer acceleration.
+      Also used as the default value when INPUT_IQS9151_CUSTOM_SETTINGS is enabled.
+
+config INPUT_IQS9151_CURSOR_ACCEL_MIN_PCT
+    int "IQS9151 cursor acceleration low-speed gain (%)"
+    range 10 100
+    default 50
+    help
+      Gain percentage applied at or below CURSOR_ACCEL_MIN_SPEED (10..100%).
+      Values below 100% automatically slow down very slow movements for precision.
+
+config INPUT_IQS9151_CURSOR_ACCEL_MAX_PCT
+    int "IQS9151 cursor acceleration high-speed gain (%)"
+    range 100 300
+    default 160
+    help
+      Gain percentage applied at or above CURSOR_ACCEL_MAX_SPEED (100..300%).
+
+config INPUT_IQS9151_CURSOR_ACCEL_MIN_SPEED
+    int "IQS9151 cursor acceleration low-speed threshold (counts/10ms)"
+    range 1 500
+    default 20
+    help
+      Finger speed (counts per 10ms) at or below which CURSOR_ACCEL_MIN_PCT is applied.
+
+config INPUT_IQS9151_CURSOR_ACCEL_MAX_SPEED
+    int "IQS9151 cursor acceleration high-speed threshold (counts/10ms)"
+    range 2 1000
+    default 160
+    help
+      Finger speed (counts per 10ms) at or above which CURSOR_ACCEL_MAX_PCT is applied.
+
 config INPUT_IQS9151_1F_TAP_ENABLE
     bool "IQS9151 single-finger tap enable"
     default y

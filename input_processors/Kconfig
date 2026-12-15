@@ -39,3 +39,10 @@ menuconfig ZMK_INPUT_PROCESSOR_BEHAVIORS_CONSUME
       Invoke behaviors for matched events, then neutralize the event so it
       does not generate mouse button output. This avoids relying on STOP
       being honored in layer overrides.
+
+menuconfig ZMK_INPUT_PROCESSOR_TP_SLOW
+    bool "Momentary trackpad slow-mode input processor"
+    default y
+    help
+      Enable the input processor that applies momentary cursor and scroll
+      deceleration while &tp_slow is held.

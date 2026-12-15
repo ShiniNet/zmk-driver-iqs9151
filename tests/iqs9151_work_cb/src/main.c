@@ -2031,4 +2031,109 @@ ZTEST_F(iqs9151_work_cb,
                   "Short unlocked 3F TapDrag should not start cursor inertia");
 }
 
+ZTEST_F(iqs9151_work_cb, test_cursor_accel_disabled_is_linear) {
+    const struct iqs9151_test_frame slow =
+        make_frame(1U, IQS9151_TP_FINGER1_CONFIDENCE | IQS9151_TP_MOVEMENT_DETECTED | 1U,
+                   10, 0, 0, 110, 100, 0, 0);
+    const struct iqs9151_test_frame fast =
+        make_frame(1U, IQS9151_TP_FINGER1_CONFIDENCE | IQS9151_TP_MOVEMENT_DETECTED | 1U,
+                   200, 0, 0, 310, 100, 0, 0);
+
+    iqs9151_test_process_frame(fixture->ctx, &slow, 0);
+    iqs9151_test_process_frame(fixture->ctx, &fast, 10);
+
+    zassert_equal(fixture->log.count, 4U, "Expected 2 XY pairs");
+    zassert_equal(fixture->log.events[0].code, INPUT_REL_X, "Expected REL_X");
+    zassert_equal(fixture->log.events[0].value, 10, "Slow move should stay 1:1 when accel OFF");
+    zassert_equal(fixture->log.events[2].code, INPUT_REL_X, "Expected REL_X");
+    zassert_equal(fixture->log.events[2].value, 200, "Fast move should stay 1:1 when accel OFF");
+}
+
+ZTEST_F(iqs9151_work_cb, test_cursor_accel_curve_slow_mid_fast) {
+    struct iqs9151_runtime_config cfg;
+    iqs9151_get_runtime_config(&cfg);
+    cfg.cursor_accel_enable = true;
+    cfg.cursor_accel_min_pct = 50;
+    cfg.cursor_accel_max_pct = 150;
+    cfg.cursor_accel_min_speed = 20;
+    cfg.cursor_accel_max_speed = 100;
+    iqs9151_set_runtime_config(&cfg);
+
+    const struct iqs9151_test_frame slow =
+        make_frame(1U, IQS9151_TP_FINGER1_CONFIDENCE | IQS9151_TP_MOVEMENT_DETECTED | 1U,
+                   10, 0, 0, 110, 100, 0, 0);
+    const struct iqs9151_test_frame mid =
+        make_frame(1U, IQS9151_TP_FINGER1_CONFIDENCE | IQS9151_TP_MOVEMENT_DETECTED | 1U,
+                   60, 0, 0, 170, 100, 0, 0);
+    const struct iqs9151_test_frame fast =
+        make_frame(1U, IQS9151_TP_FINGER1_CONFIDENCE | IQS9151_TP_MOVEMENT_DETECTED | 1U,
+                   120, 0, 0, 290, 100, 0, 0);
+
+    iqs9151_test_process_frame(fixture->ctx, &slow, 0);
+    iqs9151_test_process_frame(fixture->ctx, &mid, 10);
+    iqs9151_test_process_frame(fixture->ctx, &fast, 20);
+
+    zassert_equal(fixture->log.count, 6U, "Expected 3 XY pairs");
+    zassert_equal(fixture->log.events[0].value, 5, "Slow move (10) at 50%% should emit 5");
+    zassert_equal(fixture->log.events[2].value, 60, "Midpoint (60) at 100%% should emit 60");
+    zassert_equal(fixture->log.events[4].value, 180, "Fast move (120) at 150%% should emit 180");
+}
+
+ZTEST_F(iqs9151_work_cb, test_cursor_accel_preserves_subpixel_remainder) {
+    struct iqs9151_runtime_config cfg;
+    iqs9151_get_runtime_config(&cfg);
+    cfg.cursor_accel_enable = true;
+    cfg.cursor_accel_min_pct = 50;
+    cfg.cursor_accel_max_pct = 150;
+    cfg.cursor_accel_min_speed = 20;
+    cfg.cursor_accel_max_speed = 100;
+    iqs9151_set_runtime_config(&cfg);
+
+    const struct iqs9151_test_frame step1 =
+        make_frame(1U, IQS9151_TP_FINGER1_CONFIDENCE | IQS9151_TP_MOVEMENT_DETECTED | 1U,
+                   1, 0, 0, 101, 100, 0, 0);
+    const struct iqs9151_test_frame step2 =
+        make_frame(1U, IQS9151_TP_FINGER1_CONFIDENCE | IQS9151_TP_MOVEMENT_DETECTED | 1U,
+                   1, 0, 0, 102, 100, 0, 0);
+
+    iqs9151_test_process_frame(fixture->ctx, &step1, 0);
+    iqs9151_test_process_frame(fixture->ctx, &step2, 10);
+
+    zassert_equal(fixture->log.count, 4U, "Expected 2 XY pairs");
+    zassert_equal(fixture->log.events[0].value, 0, "First 1-count move at 50%% accumulates rem");
+    zassert_equal(fixture->log.events[2].value, 1, "Second 1-count move at 50%% flushes 1 count");
+}
+
+ZTEST_F(iqs9151_work_cb, test_cursor_accel_seeds_inertia_with_accelerated_delta) {
+    struct iqs9151_runtime_config cfg;
+    iqs9151_get_runtime_config(&cfg);
+    cfg.cursor_accel_enable = true;
+    cfg.cursor_accel_min_pct = 50;
+    cfg.cursor_accel_max_pct = 200;
+    cfg.cursor_accel_min_speed = 20;
+    cfg.cursor_accel_max_speed = 80;
+    cfg.cursor_inertia_enable = true;
+    cfg.cursor_inertia_min_samples = 2;
+    cfg.cursor_inertia_min_avg_speed = 10;
+    iqs9151_set_runtime_config(&cfg);
+
+    const struct iqs9151_test_frame f1 =
+        make_frame(1U, IQS9151_TP_FINGER1_CONFIDENCE | IQS9151_TP_MOVEMENT_DETECTED | 1U,
+                   100, 0, 0, 200, 100, 0, 0);
+    const struct iqs9151_test_frame f2 =
+        make_frame(1U, IQS9151_TP_FINGER1_CONFIDENCE | IQS9151_TP_MOVEMENT_DETECTED | 1U,
+                   100, 0, 0, 300, 100, 0, 0);
+    const struct iqs9151_test_frame release =
+        make_frame(0U, 0U, 0, 0, 0, 0, 0, 0, 0);
+
+    iqs9151_test_process_frame(fixture->ctx, &f1, 0);
+    iqs9151_test_process_frame(fixture->ctx, &f2, 10);
+    iqs9151_test_process_frame(fixture->ctx, &release, 20);
+
+    zassert_equal(fixture->log.events[0].value, 200, "Fast flick frame 1 should be accelerated 2x");
+    zassert_equal(fixture->log.events[2].value, 200, "Fast flick frame 2 should be accelerated 2x");
+    zassert_true(iqs9151_test_cursor_inertia_active(fixture->ctx),
+                 "Cursor inertia should start smoothly after accelerated flick");
+}
+
 ZTEST_SUITE(iqs9151_work_cb, NULL, iqs9151_work_cb_setup, iqs9151_work_cb_before, NULL, NULL);

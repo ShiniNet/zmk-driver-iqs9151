@@ -1,0 +1,5 @@
+description: Input processor that applies momentary trackpad slow-mode scaling while &tp_slow is held
+
+compatible: "zmk,input-processor-tp-slow"
+
+include: ip_zero_param.yaml

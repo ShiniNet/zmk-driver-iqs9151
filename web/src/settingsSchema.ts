@@ -2,6 +2,7 @@ export type Lang = "ja" | "en";
 
 export type SettingSection =
   | "pointer"
+  | "pointer_accel"
   | "inertia_cursor"
   | "inertia_scroll"
   | "gesture_1f"
@@ -119,6 +120,85 @@ export const IQS9151_SETTINGS_SCHEMA: SettingSchemaItem[] = [
     description: {
       ja: "2本指の横スクロール方向を反転します",
       en: "Reverse horizontal two-finger scroll direction.",
+    },
+  },
+
+  // 1F Cursor Acceleration (5)
+  {
+    key: "ptr_cursor_accel_enable",
+    section: "pointer_accel",
+    type: "bool",
+    defaultValue: false,
+    label: { ja: "1本指 カーソル加速度", en: "1-Finger Cursor Acceleration" },
+    description: {
+      ja: "指の速さに応じてカーソル倍率を滑らかに変化させます（OS 側のポインター加速との二重加速を避けるため既定は OFF）",
+      en: "Smoothly vary 1F cursor gain based on finger speed (OFF by default to avoid double acceleration with OS pointer acceleration).",
+    },
+  },
+  {
+    key: "ptr_cursor_accel_min_pct",
+    section: "pointer_accel",
+    type: "int32",
+    defaultValue: 50,
+    min: 10,
+    max: 100,
+    step: 5,
+    unit: "%",
+    dependsOn: "ptr_cursor_accel_enable",
+    label: { ja: "低速側倍率（精密操作）", en: "Low-Speed Gain (Precision)" },
+    description: {
+      ja: "ゆっくり動かしたときの倍率（100% 未満にするとキーを押さずに精密操作しやすくなります）",
+      en: "Gain applied to slow finger movements (values below 100% improve fine pointing precision without holding a key).",
+    },
+  },
+  {
+    key: "ptr_cursor_accel_max_pct",
+    section: "pointer_accel",
+    type: "int32",
+    defaultValue: 160,
+    min: 100,
+    max: 300,
+    step: 5,
+    unit: "%",
+    dependsOn: "ptr_cursor_accel_enable",
+    label: { ja: "高速側倍率（ブースト）", en: "High-Speed Gain (Boost)" },
+    description: {
+      ja: "素早く弾いたときの最大倍率（100% で高速側のブーストなし）",
+      en: "Maximum gain applied to fast finger movements (100% disables high-speed boost).",
+    },
+  },
+  {
+    key: "ptr_cursor_accel_min_speed",
+    section: "pointer_accel",
+    type: "int32",
+    defaultValue: 20,
+    min: 1,
+    max: 500,
+    step: 5,
+    unit: "cnt/10ms",
+    advanced: true,
+    dependsOn: "ptr_cursor_accel_enable",
+    label: { ja: "加速開始しきい速度", en: "Accel Ramp Start Speed" },
+    description: {
+      ja: "この指速度以下は低速側倍率で一定になります（標準: 20）",
+      en: "Finger speed at or below which Low-Speed Gain stays constant (default: 20).",
+    },
+  },
+  {
+    key: "ptr_cursor_accel_max_speed",
+    section: "pointer_accel",
+    type: "int32",
+    defaultValue: 160,
+    min: 2,
+    max: 1000,
+    step: 10,
+    unit: "cnt/10ms",
+    advanced: true,
+    dependsOn: "ptr_cursor_accel_enable",
+    label: { ja: "最大加速しきい速度", en: "Accel Saturation Speed" },
+    description: {
+      ja: "この指速度以上は高速側倍率で一定になります（標準: 160）",
+      en: "Finger speed at or above which High-Speed Gain saturates (default: 160).",
     },
   },
 
@@ -787,11 +867,11 @@ export const SCHEMA_BY_KEY: Record<string, SettingSchemaItem> = Object.fromEntri
 );
 
 /**
- * Fixed binary snapshot field order (schema version 1).
+ * Fixed binary snapshot field orders (schema version 1).
  * Must match iqs9151_snap_bool_settings[] and iqs9151_snap_int_settings[] in
  * drivers/input/iqs9151_settings.c.
  */
-export const SNAPSHOT_BOOL_KEYS = [
+export const SNAPSHOT_V1_LEGACY_BOOL_KEYS = [
   "ptr_cursor_inv_x",
   "ptr_cursor_inv_y",
   "ptr_scroll_inv_x",
@@ -813,7 +893,7 @@ export const SNAPSHOT_BOOL_KEYS = [
   "3f_drag_lock_enable",
 ] as const;
 
-export const SNAPSHOT_INT_KEYS = [
+export const SNAPSHOT_V1_LEGACY_INT_KEYS = [
   "ptr_cursor_speed",
   "ptr_scroll_speed",
   "ptr_rotation_deg",
@@ -848,3 +928,24 @@ export const SNAPSHOT_INT_KEYS = [
   "3f_drag_lock_timeout_ms",
   "3f_swipe_threshold",
 ] as const;
+
+export const SNAPSHOT_BOOL_KEYS = [
+  ...SNAPSHOT_V1_LEGACY_BOOL_KEYS,
+  "ptr_cursor_accel_enable",
+] as const;
+
+export const SNAPSHOT_INT_KEYS = [
+  ...SNAPSHOT_V1_LEGACY_INT_KEYS,
+  "ptr_cursor_accel_min_pct",
+  "ptr_cursor_accel_max_pct",
+  "ptr_cursor_accel_min_speed",
+  "ptr_cursor_accel_max_speed",
+] as const;
+
+export const SNAPSHOT_LAYOUTS: readonly {
+  readonly boolKeys: readonly string[];
+  readonly intKeys: readonly string[];
+}[] = [
+  { boolKeys: SNAPSHOT_BOOL_KEYS, intKeys: SNAPSHOT_INT_KEYS },
+  { boolKeys: SNAPSHOT_V1_LEGACY_BOOL_KEYS, intKeys: SNAPSHOT_V1_LEGACY_INT_KEYS },
+];

@@ -1,0 +1,21 @@
+description: Momentary trackpad slow-mode behavior (&tp_slow <cursor_pct> <scroll_pct>)
+
+compatible: "zmk,behavior-tp-slow"
+
+properties:
+  display-name:
+    type: string
+
+  label:
+    type: string
+    required: false
+    deprecated: true
+
+  "#binding-cells":
+    type: int
+    required: true
+    const: 2
+
+binding-cells:
+  - cursor_pct
+  - scroll_pct

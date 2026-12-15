@@ -22,6 +22,13 @@ struct iqs9151_runtime_config {
     bool scroll_invert_x;
     bool scroll_invert_y;
 
+    /* 1F cursor acceleration (speed-adaptive gain curve) */
+    bool cursor_accel_enable;
+    int16_t cursor_accel_min_pct;    /* 10..100 (low-speed precision gain) */
+    int16_t cursor_accel_max_pct;    /* 100..300 (high-speed boost gain) */
+    uint16_t cursor_accel_min_speed; /* 1..500 (counts per 10ms) */
+    uint16_t cursor_accel_max_speed; /* 2..1000 (counts per 10ms) */
+
     /* Cursor inertia (1F) */
     bool cursor_inertia_enable;
     uint16_t cursor_inertia_decay;

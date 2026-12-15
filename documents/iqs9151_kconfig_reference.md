@@ -8,7 +8,7 @@
 |Symbol|Type|Default|役割|
 | - | - | - | - |
 |`CONFIG_INPUT_IQS9151`|bool|`y`|IQS9151ドライバ有効化|
-|`CONFIG_INPUT_IQS9151_CUSTOM_SETTINGS`|bool|`n` (`depends on ZMK_CUSTOM_SETTINGS`)|`zmk-feature-custom-settings` へ `shininet__iqs9151` サブシステム（全 52 項目：ポインター/回転・慣性・1F/2F/3F ジェスチャー）と専用 Web UI URL を登録し、実行時変更・NVS 永続化・Split Relay 同期を有効化|
+|`CONFIG_INPUT_IQS9151_CUSTOM_SETTINGS`|bool|`n` (`depends on ZMK_CUSTOM_SETTINGS`)|`zmk-feature-custom-settings` へ `shininet__iqs9151` サブシステム（全 57 項目：ポインター/回転・1F カーソル加速度・慣性・1F/2F/3F ジェスチャー）と専用 Web UI URL を登録し、実行時変更・NVS 永続化・Split Relay 同期を有効化|
 |`CONFIG_INPUT_IQS9151_LOG_LEVEL`|int|`INPUT_LOG_LEVEL` (LOG有効時), それ以外 `0`|ドライバログレベル|
 |`CONFIG_INPUT_IQS9151_INIT_PRIORITY`|int|`80`|ドライバ初期化優先度|
 
@@ -47,6 +47,11 @@ DYA Studio / 専用 Web UI を導入しない ZMK 環境でも静的に設定で
 |`CONFIG_INPUT_IQS9151_CURSOR_INVERT_Y`|bool|`n`|1F カーソル Y 軸反転|
 |`CONFIG_INPUT_IQS9151_SCROLL_INVERT_X`|bool|`n`|2F 横スクロール反転|
 |`CONFIG_INPUT_IQS9151_SCROLL_INVERT_Y`|bool|`n`|2F 縦スクロール反転（ナチュラルスクロール等）|
+|`CONFIG_INPUT_IQS9151_CURSOR_ACCEL_ENABLE`|bool|`n`|1F カーソル加速度カーブ（速度感応ゲイン）有効/無効（OS 加速との二重加速回避のため既定 `n`）|
+|`CONFIG_INPUT_IQS9151_CURSOR_ACCEL_MIN_PCT`|int|`50`|低速側倍率（`10..100`%、`CURSOR_ACCEL_MIN_SPEED` 以下で適用）|
+|`CONFIG_INPUT_IQS9151_CURSOR_ACCEL_MAX_PCT`|int|`160`|高速側倍率（`100..300`%、`CURSOR_ACCEL_MAX_SPEED` 以上で適用）|
+|`CONFIG_INPUT_IQS9151_CURSOR_ACCEL_MIN_SPEED`|int|`20`|加速開始しきい速度（`1..500` counts/10ms）|
+|`CONFIG_INPUT_IQS9151_CURSOR_ACCEL_MAX_SPEED`|int|`160`|最大加速しきい速度（`2..1000` counts/10ms）|
 
 ## 5. Gesture Detection and Thresholds
 
@@ -105,9 +110,10 @@ DYA Studio / 専用 Web UI を導入しない ZMK 環境でも静的に設定で
 
 ## 7. DYA Studio / IQS9151 Trackpad Studio Custom Settings マッピング（任意オプション）
 
-`CONFIG_INPUT_IQS9151_CUSTOM_SETTINGS=y` を有効にすると、サブシステム ID `shininet__iqs9151`（外部 UI URL: `https://shininet.github.io/zmk-driver-iqs9151/`）として以下の全 52 項目が登録されます（上記セクション 4〜6 の全 Kconfig に対応）。
+`CONFIG_INPUT_IQS9151_CUSTOM_SETTINGS=y` を有効にすると、サブシステム ID `shininet__iqs9151`（外部 UI URL: `https://shininet.github.io/zmk-driver-iqs9151/`）として以下の全 57 項目が登録されます（上記セクション 4〜6 の全 Kconfig に対応）。
 
 - **Pointer / Scroll / Rotation（7 項目）**: `ptr_cursor_speed`, `ptr_scroll_speed`, `ptr_rotation_deg`, `ptr_cursor_inv_x`, `ptr_cursor_inv_y`, `ptr_scroll_inv_x`, `ptr_scroll_inv_y`
+- **1F Cursor Acceleration（5 項目）**: `ptr_cursor_accel_enable`, `ptr_cursor_accel_min_pct`, `ptr_cursor_accel_max_pct`, [`ptr_cursor_accel_min_speed`, `ptr_cursor_accel_max_speed`]
 - **Inertia（12 項目）**: `in_cursor_enable`, `in_cursor_decay`, `in_cursor_window_ms`, `in_cursor_stale_ms`, `in_cursor_min_samples`, `in_cursor_min_speed`, `in_scroll_enable`, `in_scroll_decay`, `in_scroll_window_ms`, `in_scroll_stale_ms`, `in_scroll_min_samples`, `in_scroll_min_speed`
 - **1F（8 項目）**: `1f_tap_enable`, `1f_tap_max_ms`, `1f_tap_move`, `1f_tap_drag_enable`, `1f_tap_drag_gap_ms`, `1f_drag_lock_enable`, `1f_drag_lock_ms`, `1f_drag_lock_timeout_ms`
 - **2F（16 項目）**: `2f_tap_enable`, `2f_tap_max_ms`, `2f_tap_move`, `2f_tap_drag_enable`, `2f_tap_drag_gap_ms`, `2f_drag_lock_enable`, `2f_drag_lock_ms`, `2f_drag_lock_timeout_ms`, `2f_scroll_v_enable`, `2f_scroll_h_enable`, `2f_scroll_start_move`, `2f_scroll_snap_enable`, `2f_scroll_snap_angle`, `2f_pinch_enable`, `2f_pinch_start_dist`, `2f_pinch_wheel_gain`

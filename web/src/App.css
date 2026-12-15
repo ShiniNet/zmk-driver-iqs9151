@@ -584,6 +584,64 @@ body {
   color: var(--accent);
 }
 
+.accel-graph-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.accel-graph-wrap.is-off {
+  opacity: 0.55;
+}
+
+.accel-graph-svg {
+  width: 200px;
+  height: 84px;
+}
+
+.accel-graph-bg {
+  fill: var(--surface-alt);
+  stroke: var(--border);
+  stroke-width: 1;
+}
+
+.accel-graph-ref {
+  stroke: var(--border);
+  stroke-dasharray: 3 3;
+  stroke-width: 1;
+}
+
+.accel-graph-line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2.25;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.accel-graph-dot {
+  fill: var(--accent);
+}
+
+.accel-graph-label {
+  fill: var(--muted);
+  font-size: 9px;
+}
+
+.accel-graph-caption {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.legacy-note {
+  margin: 8px 0 0;
+  font-size: 0.82rem;
+  color: var(--warn-text);
+}
+
 .settings-list {
   display: flex;
   flex-direction: column;

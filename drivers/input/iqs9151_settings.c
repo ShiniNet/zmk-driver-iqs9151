@@ -43,16 +43,16 @@ LOG_MODULE_DECLARE(iqs9151, CONFIG_INPUT_IQS9151_LOG_LEVEL);
  *   [1] version = 0x01
  *   [2] opcode = 0x01
  *   [3] status (0 = OK)
- *   [4] bool_count (19)
- *   [5] int_count (33)
+ *   [4] bool_count (20)
+ *   [5] int_count (37)
  *   [6] node_count
  *   [7] reserved (0)
  *   Repeated node_count times:
  *     [0] source (0 = central, 1.. = peripheral)
  *     [1] entry_flags (bit0: HAS_DEFAULTS)
- *     [2..70]   values: bool_bits[3] + int16_le[33] (69 bytes)
- *     [71..77]  unsaved_bits[7] (bits 0..18 = bools, bits 19..51 = ints)
- *     [78..146] optional defaults: bool_bits[3] + int16_le[33] (69 bytes, if HAS_DEFAULTS)
+ *     [2..78]   values: bool_bits[3] + int16_le[37] (77 bytes)
+ *     [79..86]  unsaved_bits[8] (bits 0..19 = bools, bits 20..56 = ints)
+ *     [87..163] optional defaults: bool_bits[3] + int16_le[37] (77 bytes, if HAS_DEFAULTS)
  */
 #define IQS9151_SNAP_MAGIC 0x51U
 #define IQS9151_SNAP_VERSION 0x01U
@@ -65,8 +65,8 @@ LOG_MODULE_DECLARE(iqs9151, CONFIG_INPUT_IQS9151_LOG_LEVEL);
 #define IQS9151_SNAP_STATUS_OK 0x00U
 #define IQS9151_SNAP_STATUS_BAD_REQ 0x01U
 
-#define IQS9151_SNAP_BOOL_COUNT 19U
-#define IQS9151_SNAP_INT_COUNT 33U
+#define IQS9151_SNAP_BOOL_COUNT 20U
+#define IQS9151_SNAP_INT_COUNT 37U
 #define IQS9151_SNAP_TOTAL_COUNT (IQS9151_SNAP_BOOL_COUNT + IQS9151_SNAP_INT_COUNT)
 #define IQS9151_SNAP_BOOL_BYTES ((IQS9151_SNAP_BOOL_COUNT + 7U) / 8U)
 #define IQS9151_SNAP_VALUES_SIZE (IQS9151_SNAP_BOOL_BYTES + (IQS9151_SNAP_INT_COUNT * 2U))
@@ -135,6 +135,18 @@ IQS9151_DEFINE_BOOL_SETTING(iqs9151_s_ptr_scroll_inv_x, "ptr_scroll_inv_x",
                             IS_ENABLED(CONFIG_INPUT_IQS9151_SCROLL_INVERT_X));
 IQS9151_DEFINE_BOOL_SETTING(iqs9151_s_ptr_scroll_inv_y, "ptr_scroll_inv_y",
                             IS_ENABLED(CONFIG_INPUT_IQS9151_SCROLL_INVERT_Y));
+
+/* 1F cursor acceleration settings (5) */
+IQS9151_DEFINE_BOOL_SETTING(iqs9151_s_ptr_cursor_accel_enable, "ptr_cursor_accel_enable",
+                            IS_ENABLED(CONFIG_INPUT_IQS9151_CURSOR_ACCEL_ENABLE));
+IQS9151_DEFINE_INT_SETTING(iqs9151_s_ptr_cursor_accel_min_pct, "ptr_cursor_accel_min_pct",
+                           CONFIG_INPUT_IQS9151_CURSOR_ACCEL_MIN_PCT, 10, 100);
+IQS9151_DEFINE_INT_SETTING(iqs9151_s_ptr_cursor_accel_max_pct, "ptr_cursor_accel_max_pct",
+                           CONFIG_INPUT_IQS9151_CURSOR_ACCEL_MAX_PCT, 100, 300);
+IQS9151_DEFINE_INT_SETTING(iqs9151_s_ptr_cursor_accel_min_speed, "ptr_cursor_accel_min_speed",
+                           CONFIG_INPUT_IQS9151_CURSOR_ACCEL_MIN_SPEED, 1, 500);
+IQS9151_DEFINE_INT_SETTING(iqs9151_s_ptr_cursor_accel_max_speed, "ptr_cursor_accel_max_speed",
+                           CONFIG_INPUT_IQS9151_CURSOR_ACCEL_MAX_SPEED, 2, 1000);
 
 /* Inertia settings - basic & advanced (12) */
 IQS9151_DEFINE_BOOL_SETTING(iqs9151_s_in_cursor_enable, "in_cursor_enable",
@@ -263,6 +275,18 @@ static void iqs9151_apply_custom_settings(void) {
     cfg.cursor_invert_y = read_bool_or(&iqs9151_s_ptr_cursor_inv_y, cfg.cursor_invert_y);
     cfg.scroll_invert_x = read_bool_or(&iqs9151_s_ptr_scroll_inv_x, cfg.scroll_invert_x);
     cfg.scroll_invert_y = read_bool_or(&iqs9151_s_ptr_scroll_inv_y, cfg.scroll_invert_y);
+
+    /* 1F cursor acceleration */
+    cfg.cursor_accel_enable =
+        read_bool_or(&iqs9151_s_ptr_cursor_accel_enable, cfg.cursor_accel_enable);
+    cfg.cursor_accel_min_pct =
+        (int16_t)read_int32_or(&iqs9151_s_ptr_cursor_accel_min_pct, cfg.cursor_accel_min_pct);
+    cfg.cursor_accel_max_pct =
+        (int16_t)read_int32_or(&iqs9151_s_ptr_cursor_accel_max_pct, cfg.cursor_accel_max_pct);
+    cfg.cursor_accel_min_speed =
+        (uint16_t)read_int32_or(&iqs9151_s_ptr_cursor_accel_min_speed, cfg.cursor_accel_min_speed);
+    cfg.cursor_accel_max_speed =
+        (uint16_t)read_int32_or(&iqs9151_s_ptr_cursor_accel_max_speed, cfg.cursor_accel_max_speed);
 
     /* Inertia */
     cfg.cursor_inertia_enable =
@@ -397,6 +421,7 @@ static const struct zmk_custom_setting *const iqs9151_snap_bool_settings[] = {
     &iqs9151_s_3f_tap_enable,
     &iqs9151_s_3f_tap_drag_enable,
     &iqs9151_s_3f_drag_lock_enable,
+    &iqs9151_s_ptr_cursor_accel_enable,
 };
 
 static const struct zmk_custom_setting *const iqs9151_snap_int_settings[] = {
@@ -433,6 +458,10 @@ static const struct zmk_custom_setting *const iqs9151_snap_int_settings[] = {
     &iqs9151_s_3f_drag_lock_ms,
     &iqs9151_s_3f_drag_lock_timeout_ms,
     &iqs9151_s_3f_swipe_threshold,
+    &iqs9151_s_ptr_cursor_accel_min_pct,
+    &iqs9151_s_ptr_cursor_accel_max_pct,
+    &iqs9151_s_ptr_cursor_accel_min_speed,
+    &iqs9151_s_ptr_cursor_accel_max_speed,
 };
 
 BUILD_ASSERT(ARRAY_SIZE(iqs9151_snap_bool_settings) == IQS9151_SNAP_BOOL_COUNT,

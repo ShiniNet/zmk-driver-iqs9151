@@ -15,10 +15,11 @@
 - 2本指スクロール（縦/横・X/Y軸スナップ対応）、タップ＆タップドラッグ（ドラッグロック対応）、ピンチインアウト
 - 3本指タップ＆タップドラッグ（ドラッグロック対応）、スワイプ系ジェスチャ（設定に応じて有効化）
 - 滑らかな慣性カーソル/スクロール対応
-- ドライバ内での速度倍率・任意角度回転（`-180°〜180°`）・軸反転に対応
+- ドライバ内での速度倍率・1F カーソル加速度カーブ・任意角度回転（`-180°〜180°`）・軸反転に対応
+- 押下中のみ減速する明示的低速モード Behavior（`&tp_slow <cursor%> <scroll%>` / `zmk,input-processor-tp-slow`）を同梱
 - ZMKのキーマップ連携（レイヤーごとに動作の割り当て可能）
 - **通常 ZMK（DYA 不要）で Kconfig だけで全機能を設定可能**（同梱の `zip_dynamic_scaler` によるキー操作での動的倍率変更も利用可能）
-- **任意オプション**：DYA Studio 導入環境では専用 Web UI（[IQS9151 Trackpad Studio](https://shininet.github.io/zmk-driver-iqs9151/)）から全 52 項目をリアルタイム調整・Flash 保存可能
+- **任意オプション**：DYA Studio 導入環境では専用 Web UI（[IQS9151 Trackpad Studio](https://shininet.github.io/zmk-driver-iqs9151/)）から全 57 項目をリアルタイム調整・Flash 保存可能
 
 
 ## クイックスタート
@@ -133,12 +134,12 @@ CONFIG_INPUT_IQS9151=y
 
 上記の「クイックスタート」の構成だけでそのまま動作します（`CONFIG_INPUT_IQS9151_CUSTOM_SETTINGS` は既定 `n` のため、DYA 関連コードはコンパイル対象から除外されます）。
 
-- 速度倍率・任意角度回転（`-180°〜180°`）・軸反転・慣性・1F/2F/3F ジェスチャー・TapDrag ロック・2F スクロール軸スナップの **全 52 項目** を `.conf`（Kconfig）から静的に設定できます（詳細は [IQS9151 Driver Kconfig Reference](documents/iqs9151_kconfig_reference.md)）。
+- 速度倍率・1F カーソル加速度・任意角度回転（`-180°〜180°`）・軸反転・慣性・1F/2F/3F ジェスチャー・TapDrag ロック・2F スクロール軸スナップの **全 57 項目** を `.conf`（Kconfig）から静的に設定できます（詳細は [IQS9151 Driver Kconfig Reference](documents/iqs9151_kconfig_reference.md)）。
 - キー操作によるカーソル／スクロール速度の動的変更（NVS 保存込み）を使いたい場合は、同梱の `zip_dynamic_scaler` も DYA なしで利用できます（[Behavior / Input Processor Reference](documents/behavior_input_processor_reference.md)）。
 
 ### Step 2：DYA Studio ＋ 専用 Web UI を追加する（任意オプション）
 
-すでに DYA Studio 対応構成（`cormoran/zmk` ＋ `cormoran/zmk-feature-custom-settings`）を導入しているキーボードでは、以下の設定を追加するだけで専用 Web UI（[IQS9151 Trackpad Studio](https://shininet.github.io/zmk-driver-iqs9151/)）から全 52 項目をリアルタイム調整（RAM 即時反映）・Flash 保存できるようになります（DYA Studio の `Subsystems` タブからもリンクが開けます）。
+すでに DYA Studio 対応構成（`cormoran/zmk` ＋ `cormoran/zmk-feature-custom-settings`）を導入しているキーボードでは、以下の設定を追加するだけで専用 Web UI（[IQS9151 Trackpad Studio](https://shininet.github.io/zmk-driver-iqs9151/)）から全 57 項目をリアルタイム調整（RAM 即時反映）・Flash 保存できるようになります（DYA Studio の `Subsystems` タブからもリンクが開けます）。
 
 ```conf
 # DYA Custom Settings + IQS9151 専用 Web UI 連携（Central 側 / 単体キーボード）

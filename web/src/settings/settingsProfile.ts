@@ -6,18 +6,19 @@ export const RPC_TIMEOUT_MS = 6000;
 export const WRITE_DEBOUNCE_MS = 250;
 
 /**
- * Coarse prefixes for fast USB Central reads (5 chunks covering all 52 keys;
+ * Coarse prefixes for fast USB Central reads (5 chunks covering all 57 keys;
  * "ptr_" runs first so the default Pointer tab renders immediately).
  */
 const USB_CENTRAL_PREFIXES = ["ptr_", "in_", "1f_", "2f_", "3f_"] as const;
 
 /**
- * Queue-safe prefixes for BLE and Split Relay reads (9 chunks, <= 9 items each,
- * staying well below the 16-item peripheral/relay notification queue limits
- * while cutting round-trips compared to the previous 14-prefix split).
+ * Queue-safe prefixes for BLE and Split Relay reads (11 chunks, <= 9 items each,
+ * staying well below the 16-item peripheral/relay notification queue limits).
  */
 const SAFE_CHUNK_PREFIXES = [
-  "ptr_",
+  "ptr_cursor_",
+  "ptr_scroll_",
+  "ptr_rotation_",
   "in_cursor_",
   "in_scroll_",
   "1f_",

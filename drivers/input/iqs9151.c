@@ -78,6 +78,11 @@ static const struct iqs9151_runtime_config iqs9151_default_rt_cfg = {
     .cursor_invert_y = IS_ENABLED(CONFIG_INPUT_IQS9151_CURSOR_INVERT_Y),
     .scroll_invert_x = IS_ENABLED(CONFIG_INPUT_IQS9151_SCROLL_INVERT_X),
     .scroll_invert_y = IS_ENABLED(CONFIG_INPUT_IQS9151_SCROLL_INVERT_Y),
+    .cursor_accel_enable = IS_ENABLED(CONFIG_INPUT_IQS9151_CURSOR_ACCEL_ENABLE),
+    .cursor_accel_min_pct = CONFIG_INPUT_IQS9151_CURSOR_ACCEL_MIN_PCT,
+    .cursor_accel_max_pct = CONFIG_INPUT_IQS9151_CURSOR_ACCEL_MAX_PCT,
+    .cursor_accel_min_speed = CONFIG_INPUT_IQS9151_CURSOR_ACCEL_MIN_SPEED,
+    .cursor_accel_max_speed = CONFIG_INPUT_IQS9151_CURSOR_ACCEL_MAX_SPEED,
     .cursor_inertia_enable = IS_ENABLED(CONFIG_INPUT_IQS9151_CURSOR_INERTIA_ENABLE),
     .cursor_inertia_decay = CONFIG_INPUT_IQS9151_CURSOR_INERTIA_DECAY,
     .cursor_inertia_recent_window_ms = CONFIG_INPUT_IQS9151_CURSOR_INERTIA_RECENT_WINDOW_MS,
@@ -133,6 +138,11 @@ static struct iqs9151_runtime_config iqs9151_rt_cfg = {
     .cursor_invert_y = IS_ENABLED(CONFIG_INPUT_IQS9151_CURSOR_INVERT_Y),
     .scroll_invert_x = IS_ENABLED(CONFIG_INPUT_IQS9151_SCROLL_INVERT_X),
     .scroll_invert_y = IS_ENABLED(CONFIG_INPUT_IQS9151_SCROLL_INVERT_Y),
+    .cursor_accel_enable = IS_ENABLED(CONFIG_INPUT_IQS9151_CURSOR_ACCEL_ENABLE),
+    .cursor_accel_min_pct = CONFIG_INPUT_IQS9151_CURSOR_ACCEL_MIN_PCT,
+    .cursor_accel_max_pct = CONFIG_INPUT_IQS9151_CURSOR_ACCEL_MAX_PCT,
+    .cursor_accel_min_speed = CONFIG_INPUT_IQS9151_CURSOR_ACCEL_MIN_SPEED,
+    .cursor_accel_max_speed = CONFIG_INPUT_IQS9151_CURSOR_ACCEL_MAX_SPEED,
     .cursor_inertia_enable = IS_ENABLED(CONFIG_INPUT_IQS9151_CURSOR_INERTIA_ENABLE),
     .cursor_inertia_decay = CONFIG_INPUT_IQS9151_CURSOR_INERTIA_DECAY,
     .cursor_inertia_recent_window_ms = CONFIG_INPUT_IQS9151_CURSOR_INERTIA_RECENT_WINDOW_MS,
@@ -370,6 +380,10 @@ struct iqs9151_data {
     int32_t scroll_scale_rem_y;
     int32_t scroll_rot_rem_x;
     int32_t scroll_rot_rem_y;
+    bool cursor_accel_has_last;
+    int64_t cursor_accel_last_ms;
+    int32_t cursor_accel_rem_x;
+    int32_t cursor_accel_rem_y;
 };
 
 #ifdef CONFIG_INPUT_IQS9151_TEST
@@ -736,6 +750,99 @@ static enum iqs9151_scroll_snap_axis iqs9151_detect_scroll_snap_axis(
     }
 
     return IQS9151_SCROLL_SNAP_NONE;
+}
+
+static uint32_t iqs9151_isqrt64(uint64_t n) {
+    uint64_t res = 0ULL;
+    uint64_t bit = 1ULL << 62;
+
+    while (bit > n) {
+        bit >>= 2;
+    }
+    while (bit != 0ULL) {
+        if (n >= res + bit) {
+            n -= res + bit;
+            res = (res >> 1) + bit;
+        } else {
+            res >>= 1;
+        }
+        bit >>= 2;
+    }
+    return (uint32_t)res;
+}
+
+static void iqs9151_cursor_accel_reset(struct iqs9151_data *data) {
+    data->cursor_accel_has_last = false;
+    data->cursor_accel_last_ms = 0;
+    data->cursor_accel_rem_x = 0;
+    data->cursor_accel_rem_y = 0;
+}
+
+static uint32_t iqs9151_eval_cursor_accel_gain_pct(int32_t dx, int32_t dy, uint32_t dt_ms,
+                                                   const struct iqs9151_runtime_config *rt) {
+    const uint64_t sq_q8 =
+        ((uint64_t)((int64_t)dx * (int64_t)dx + (int64_t)dy * (int64_t)dy)) << 8;
+    const uint32_t dist_q4 = iqs9151_isqrt64(sq_q8);
+    const uint32_t speed_q4 = (uint32_t)(((uint64_t)dist_q4 * 10ULL) / (uint64_t)dt_ms);
+    const uint32_t min_q4 = (uint32_t)rt->cursor_accel_min_speed << 4;
+    const uint32_t max_q4 = (uint32_t)rt->cursor_accel_max_speed << 4;
+
+    if (speed_q4 <= min_q4) {
+        return (uint32_t)CLAMP(rt->cursor_accel_min_pct, 10, 300);
+    }
+    if (max_q4 <= min_q4 || speed_q4 >= max_q4) {
+        return (uint32_t)CLAMP(rt->cursor_accel_max_pct, 10, 300);
+    }
+
+    /* Smoothstep s(t) = t^2 * (3 - 2t) in Q12 fixed point [0..4096] for C1 continuity. */
+    const uint32_t t = (uint32_t)(((uint64_t)(speed_q4 - min_q4) << 12) / (uint64_t)(max_q4 - min_q4));
+    const uint64_t t2 = ((uint64_t)t * (uint64_t)t) >> 12;
+    const uint32_t s = (uint32_t)((t2 * (uint64_t)(3U * 4096U - 2U * t)) >> 12);
+    const int32_t min_pct = CLAMP(rt->cursor_accel_min_pct, 10, 300);
+    const int32_t max_pct = CLAMP(rt->cursor_accel_max_pct, 10, 300);
+    const int32_t delta_pct = max_pct - min_pct;
+    const int32_t gain = min_pct + (int32_t)(((int64_t)delta_pct * (int64_t)s + 2048LL) >> 12);
+    return (uint32_t)CLAMP(gain, 10, 300);
+}
+
+static void iqs9151_apply_cursor_accel(struct iqs9151_data *data, int32_t dx, int32_t dy,
+                                       int64_t now_ms, int32_t *out_dx, int32_t *out_dy) {
+    struct iqs9151_runtime_config rt;
+    iqs9151_get_runtime_config(&rt);
+
+    if (!rt.cursor_accel_enable) {
+        *out_dx = dx;
+        *out_dy = dy;
+        return;
+    }
+
+    uint32_t dt_ms = 10U;
+    if (data->cursor_accel_has_last) {
+        int64_t diff = now_ms - data->cursor_accel_last_ms;
+        if (diff > 0) {
+            dt_ms = (uint32_t)CLAMP(diff, 5LL, 50LL);
+        }
+    }
+    data->cursor_accel_has_last = true;
+    data->cursor_accel_last_ms = now_ms;
+
+    if (dx == 0 && dy == 0) {
+        *out_dx = 0;
+        *out_dy = 0;
+        return;
+    }
+
+    const uint32_t gain_pct = iqs9151_eval_cursor_accel_gain_pct(dx, dy, dt_ms, &rt);
+    const int64_t num_x = (int64_t)dx * (int64_t)gain_pct + (int64_t)data->cursor_accel_rem_x;
+    const int64_t num_y = (int64_t)dy * (int64_t)gain_pct + (int64_t)data->cursor_accel_rem_y;
+    const int64_t qx = num_x / 100LL;
+    const int64_t qy = num_y / 100LL;
+
+    data->cursor_accel_rem_x = (int32_t)(num_x - qx * 100LL);
+    data->cursor_accel_rem_y = (int32_t)(num_y - qy * 100LL);
+
+    *out_dx = (int32_t)CLAMP(qx, INT16_MIN, INT16_MAX);
+    *out_dy = (int32_t)CLAMP(qy, INT16_MIN, INT16_MAX);
 }
 
 static void iqs9151_transform_xy(int32_t in_x, int32_t in_y, int16_t rotation_deg,
@@ -2472,6 +2579,7 @@ static bool iqs9151_handle_show_reset(struct iqs9151_data *data,
     data->scroll_rot_rem_y = 0;
     data->scroll_scale_rem_x = 0;
     data->scroll_scale_rem_y = 0;
+    iqs9151_cursor_accel_reset(data);
     memset(&data->prev_frame, 0, sizeof(data->prev_frame));
     return true;
 }
@@ -2647,7 +2755,9 @@ static void iqs9151_update_inertia_ema(struct iqs9151_data *data,
                                        int64_t now_ms,
                                        bool released_from_hold,
                                        bool cursor_moving,
-                                       bool suppress_cursor_tail) {
+                                       bool suppress_cursor_tail,
+                                       int32_t cursor_dx,
+                                       int32_t cursor_dy) {
     struct iqs9151_runtime_config rt;
     struct iqs9151_inertia_params scroll_params;
     struct iqs9151_inertia_gate_params scroll_gate_params;
@@ -2692,9 +2802,11 @@ static void iqs9151_update_inertia_ema(struct iqs9151_data *data,
         if (frame->finger_count == 1U && cursor_moving) {
             iqs9151_inertia_cancel(&data->inertia_cursor, &data->inertia_cursor_work);
             iqs9151_ema_update(&data->cursor_ema_x_fp, &data->cursor_ema_y_fp,
-                               frame->rel_x, frame->rel_y, cursor_params.ema_alpha);
-            iqs9151_motion_history_push(&data->cursor_motion_history, frame->rel_x,
-                                        frame->rel_y, now_ms);
+                               cursor_dx, cursor_dy, cursor_params.ema_alpha);
+            iqs9151_motion_history_push(&data->cursor_motion_history,
+                                        (int16_t)CLAMP(cursor_dx, INT16_MIN, INT16_MAX),
+                                        (int16_t)CLAMP(cursor_dy, INT16_MIN, INT16_MAX),
+                                        now_ms);
         }
     }
 
@@ -2737,7 +2849,9 @@ static void iqs9151_report_frame_events(struct iqs9151_data *data,
                                         const struct iqs9151_frame *frame,
                                         const struct iqs9151_two_finger_result *two_result,
                                         bool cursor_moving,
-                                        bool suppress_cursor_tail) {
+                                        bool suppress_cursor_tail,
+                                        int32_t cursor_dx,
+                                        int32_t cursor_dy) {
     if (two_result->pinch_started) {
         iqs9151_report_key_event(dev, INPUT_BTN_7, true, true, K_FOREVER);
     }
@@ -2752,7 +2866,7 @@ static void iqs9151_report_frame_events(struct iqs9151_data *data,
     } else if (two_result->scroll_active) {
         iqs9151_emit_scroll_rel(data, dev, two_result->scroll_x, two_result->scroll_y);
     } else if (frame->finger_count == 1U && cursor_moving && !suppress_cursor_tail) {
-        iqs9151_emit_cursor_rel(data, dev, frame->rel_x, frame->rel_y, true);
+        iqs9151_emit_cursor_rel(data, dev, cursor_dx, cursor_dy, true);
     }
 }
 
@@ -2798,8 +2912,23 @@ static void iqs9151_process_frame(struct iqs9151_data *data,
         iqs9151_motion_history_reset(&data->cursor_motion_history);
     }
 
+    int32_t cursor_dx = frame->rel_x;
+    int32_t cursor_dy = frame->rel_y;
+    if (frame->finger_count != 1U || suppress_cursor_tail || two_result.pinch_active ||
+        two_result.scroll_active) {
+        iqs9151_cursor_accel_reset(data);
+    } else {
+        if (prev_frame.finger_count != 1U) {
+            iqs9151_cursor_accel_reset(data);
+        }
+        if (cursor_moving) {
+            iqs9151_apply_cursor_accel(data, frame->rel_x, frame->rel_y, now_ms,
+                                       &cursor_dx, &cursor_dy);
+        }
+    }
+
     iqs9151_report_frame_events(data, dev, frame, &two_result, cursor_moving,
-                                suppress_cursor_tail);
+                                suppress_cursor_tail, cursor_dx, cursor_dy);
 
     LOG_DBG("rel x=%d y=%d info=0x%04x tp=0x%04x finger=%d f1x=%u f1y=%u f2x=%u f2y=%u",
             frame->rel_x, frame->rel_y, frame->info_flags, frame->trackpad_flags,
@@ -2811,7 +2940,7 @@ static void iqs9151_process_frame(struct iqs9151_data *data,
 
     iqs9151_update_inertia_ema(data, frame, &prev_frame, &two_result, now_ms,
                                released_from_hold, cursor_moving,
-                               suppress_cursor_tail);
+                               suppress_cursor_tail, cursor_dx, cursor_dy);
     iqs9151_update_drag_lock_timeout(data, frame->finger_count);
     iqs9151_update_prev_frame(data, frame, &prev_frame);
     iqs9151_push_finger_history(data, frame->finger_count, now_ms);

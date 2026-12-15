@@ -62,6 +62,102 @@ function RotationCompass({ deg }: { deg: number }) {
   );
 }
 
+interface AccelCurveGraphProps {
+  enabled: boolean;
+  minPct: number;
+  maxPct: number;
+  minSpeed: number;
+  maxSpeed: number;
+  lang: Lang;
+}
+
+function AccelCurveGraph({
+  enabled,
+  minPct,
+  maxPct,
+  minSpeed,
+  maxSpeed,
+  lang,
+}: AccelCurveGraphProps) {
+  const width = 200;
+  const height = 84;
+  const padL = 26;
+  const padR = 10;
+  const padT = 10;
+  const padB = 18;
+  const plotW = width - padL - padR;
+  const plotH = height - padT - padB;
+  const xDomainMax = Math.max(200, Math.ceil((maxSpeed * 1.25) / 20) * 20);
+  const yDomainMax = Math.max(200, Math.ceil((maxPct * 1.1) / 50) * 50);
+
+  const evalGain = (spd: number): number => {
+    if (!enabled) return 100;
+    if (spd <= minSpeed) return minPct;
+    if (maxSpeed <= minSpeed || spd >= maxSpeed) return maxPct;
+    const t = (spd - minSpeed) / (maxSpeed - minSpeed);
+    const s = t * t * (3 - 2 * t);
+    return minPct + (maxPct - minPct) * s;
+  };
+
+  const toX = (spd: number) => padL + (spd / xDomainMax) * plotW;
+  const toY = (pct: number) => padT + plotH - (pct / yDomainMax) * plotH;
+
+  const samples = 36;
+  const pathPoints: string[] = [];
+  for (let i = 0; i <= samples; i++) {
+    const spd = (i / samples) * xDomainMax;
+    const x = toX(spd).toFixed(1);
+    const y = toY(evalGain(spd)).toFixed(1);
+    pathPoints.push(`${i === 0 ? "M" : "L"}${x},${y}`);
+  }
+  const baselineY = toY(100);
+
+  return (
+    <div className={`accel-graph-wrap ${enabled ? "" : "is-off"}`} aria-hidden="true">
+      <svg viewBox={`0 0 ${width} ${height}`} className="accel-graph-svg">
+        <rect
+          x={padL}
+          y={padT}
+          width={plotW}
+          height={plotH}
+          rx={4}
+          className="accel-graph-bg"
+        />
+        <line
+          x1={padL}
+          y1={baselineY}
+          x2={padL + plotW}
+          y2={baselineY}
+          className="accel-graph-ref"
+        />
+        <path d={pathPoints.join(" ")} className="accel-graph-line" />
+        {enabled && (
+          <>
+            <circle cx={toX(minSpeed)} cy={toY(minPct)} r={3} className="accel-graph-dot" />
+            <circle cx={toX(maxSpeed)} cy={toY(maxPct)} r={3} className="accel-graph-dot" />
+          </>
+        )}
+        <text x={padL - 4} y={baselineY + 3} textAnchor="end" className="accel-graph-label">
+          100%
+        </text>
+        <text x={padL} y={height - 4} textAnchor="start" className="accel-graph-label">
+          {lang === "ja" ? "遅" : "Slow"}
+        </text>
+        <text x={padL + plotW} y={height - 4} textAnchor="end" className="accel-graph-label">
+          {lang === "ja" ? "速" : "Fast"}
+        </text>
+      </svg>
+      <span className="accel-graph-caption">
+        {enabled
+          ? `${minPct}% → ${maxPct}%`
+          : lang === "ja"
+            ? "OFF（等倍 100%）"
+            : "OFF (Linear 100%)"}
+      </span>
+    </div>
+  );
+}
+
 interface SettingControlRowProps {
   item: SettingSchemaItem;
   lang: Lang;
@@ -246,6 +342,7 @@ function StudioWorkspace({ demoMode, lang, deviceName, onDisconnect }: StudioWor
   const sectionsMap = useMemo(() => {
     const grouped: Record<SettingSection, SettingSchemaItem[]> = {
       pointer: [],
+      pointer_accel: [],
       inertia_cursor: [],
       inertia_scroll: [],
       gesture_1f: [],
@@ -325,6 +422,23 @@ function StudioWorkspace({ demoMode, lang, deviceName, onDisconnect }: StudioWor
   const rotationValue = Number(
     getValue(IQS9151_SETTINGS_SCHEMA.find((i) => i.key === "ptr_rotation_deg")!),
   );
+  const accelEnabled = Boolean(
+    getValue(IQS9151_SETTINGS_SCHEMA.find((i) => i.key === "ptr_cursor_accel_enable")!),
+  );
+  const accelMinPct = Number(
+    getValue(IQS9151_SETTINGS_SCHEMA.find((i) => i.key === "ptr_cursor_accel_min_pct")!),
+  );
+  const accelMaxPct = Number(
+    getValue(IQS9151_SETTINGS_SCHEMA.find((i) => i.key === "ptr_cursor_accel_max_pct")!),
+  );
+  const accelMinSpeed = Number(
+    getValue(IQS9151_SETTINGS_SCHEMA.find((i) => i.key === "ptr_cursor_accel_min_speed")!),
+  );
+  const accelMaxSpeed = Number(
+    getValue(IQS9151_SETTINGS_SCHEMA.find((i) => i.key === "ptr_cursor_accel_max_speed")!),
+  );
+  const hasAccelSupport =
+    demoMode || Boolean(currentEntries["ptr_cursor_accel_enable"]);
 
   return (
     <div className="workspace">
@@ -571,38 +685,86 @@ function StudioWorkspace({ demoMode, lang, deviceName, onDisconnect }: StudioWor
       ) : (
         <>
           {activeTab === "pointer" && (
-            <section className="card">
-              <div className="pointer-hero">
-                <div>
-                  <h2>{lang === "ja" ? "カーソル・スクロール・回転設定" : "Pointer, Scroll & Orientation"}</h2>
-                  <p className="muted">
-                    {lang === "ja"
-                      ? "左右それぞれのトラックパッドの感度、傾き補正、スクロール方向を調整します。"
-                      : "Tune sensitivity, rotation angle, and axis inversion independently or together."}
-                  </p>
-                  <div className="preset-pills">
-                    {[0, 90, 180, -90, 15, -15].map((angle) => (
-                      <button
-                        key={angle}
-                        type="button"
-                        className={`pill-btn ${rotationValue === angle ? "active" : ""}`}
-                        disabled={editDisabled}
-                        onClick={() =>
-                          updateSetting("ptr_rotation_deg", angle, effectiveTarget, true)
-                        }
-                      >
-                        {angle > 0 ? `+${angle}°` : `${angle}°`}
-                      </button>
-                    ))}
+            <div className="stack-cards">
+              <section className="card">
+                <div className="pointer-hero">
+                  <div>
+                    <h2>{lang === "ja" ? "カーソル・スクロール・回転設定" : "Pointer, Scroll & Orientation"}</h2>
+                    <p className="muted">
+                      {lang === "ja"
+                        ? "左右それぞれのトラックパッドの感度、傾き補正、スクロール方向を調整します。"
+                        : "Tune sensitivity, rotation angle, and axis inversion independently or together."}
+                    </p>
+                    <div className="preset-pills">
+                      {[0, 90, 180, -90, 15, -15].map((angle) => (
+                        <button
+                          key={angle}
+                          type="button"
+                          className={`pill-btn ${rotationValue === angle ? "active" : ""}`}
+                          disabled={editDisabled}
+                          onClick={() =>
+                            updateSetting("ptr_rotation_deg", angle, effectiveTarget, true)
+                          }
+                        >
+                          {angle > 0 ? `+${angle}°` : `${angle}°`}
+                        </button>
+                      ))}
+                    </div>
                   </div>
+                  <RotationCompass deg={rotationValue} />
                 </div>
-                <RotationCompass deg={rotationValue} />
-              </div>
 
-              <div className="settings-list">
-                {renderSectionItems(sectionsMap.pointer)}
-              </div>
-            </section>
+                <div className="settings-list">
+                  {renderSectionItems(sectionsMap.pointer)}
+                </div>
+              </section>
+
+              <section className="card">
+                <div className="pointer-hero">
+                  <div>
+                    <h2>{lang === "ja" ? "1本指 カーソル加速度（ポインター加速）" : "Single-Finger Cursor Acceleration"}</h2>
+                    <p className="muted">
+                      {lang === "ja"
+                        ? "指の速さに応じて倍率を滑らかに変化させ、ゆっくり動かしたときの精密操作と素早い長距離移動を両立します。"
+                        : "Smoothly scale 1F cursor gain by finger speed for both slow precision and rapid screen traversal."}
+                    </p>
+                    {!hasAccelSupport && (
+                      <p className="legacy-note">
+                        {lang === "ja"
+                          ? "※ 接続中のファームウェアはカーソル加速度に未対応です（最新版へ更新すると有効になります）。"
+                          : "* Connected firmware does not support cursor acceleration (update firmware to enable)."}
+                      </p>
+                    )}
+                  </div>
+                  <AccelCurveGraph
+                    enabled={accelEnabled && hasAccelSupport}
+                    minPct={accelMinPct}
+                    maxPct={accelMaxPct}
+                    minSpeed={accelMinSpeed}
+                    maxSpeed={accelMaxSpeed}
+                    lang={lang}
+                  />
+                </div>
+
+                <div className="settings-list">
+                  {renderSectionItems(
+                    sectionsMap.pointer_accel.filter((item) => !item.advanced),
+                  )}
+                </div>
+                <details className="advanced-details">
+                  <summary>
+                    {lang === "ja"
+                      ? "詳細しきい速度設定（カーソル加速度・2項目）"
+                      : "Advanced Speed Thresholds (Cursor Acceleration — 2 items)"}
+                  </summary>
+                  <div className="settings-list">
+                    {renderSectionItems(
+                      sectionsMap.pointer_accel.filter((item) => item.advanced),
+                    )}
+                  </div>
+                </details>
+              </section>
+            </div>
           )}
 
           {activeTab === "inertia" && (

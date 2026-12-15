@@ -1,7 +1,6 @@
 import {
   SCHEMA_BY_KEY,
-  SNAPSHOT_BOOL_KEYS,
-  SNAPSHOT_INT_KEYS,
+  SNAPSHOT_LAYOUTS,
 } from "../settingsSchema";
 import {
   SOURCE_ALL,
@@ -17,14 +16,7 @@ const SNAP_FLAG_INCLUDE_DEFAULTS = 0x01;
 const SNAP_SOURCE_ALL_BYTE = 0xff;
 const SNAP_STATUS_OK = 0x00;
 
-const BOOL_COUNT = SNAPSHOT_BOOL_KEYS.length;
-const INT_COUNT = SNAPSHOT_INT_KEYS.length;
-const TOTAL_COUNT = BOOL_COUNT + INT_COUNT;
-const BOOL_BYTES = Math.ceil(BOOL_COUNT / 8);
-const VALUES_SIZE = BOOL_BYTES + INT_COUNT * 2;
-const UNSAVED_BYTES = Math.ceil(TOTAL_COUNT / 8);
 const HEADER_SIZE = 8;
-const ENTRY_BASE_SIZE = 2 + VALUES_SIZE + UNSAVED_BYTES;
 
 function getBit(bytes: Uint8Array, offset: number, bitIndex: number): boolean {
   const byteIndex = offset + Math.floor(bitIndex / 8);
@@ -55,8 +47,9 @@ export interface DecodedSnapshot {
 
 /**
  * Decodes a compact binary snapshot returned by the shininet__iqs9151 custom RPC
- * subsystem. Returns null if the payload header/version/dimensions do not match,
- * allowing callers to fall back cleanly to cormoran_custom_settings.
+ * subsystem. Supports both the current 57-key layout (20 bools, 37 ints) and the
+ * legacy 52-key layout (19 bools, 33 ints). Returns null if the payload header or
+ * dimensions do not match any known layout so callers fall back cleanly.
  */
 export function decodeGetSnapshotResponse(
   raw: Uint8Array,
@@ -74,9 +67,19 @@ export function decodeGetSnapshotResponse(
   const boolCount = raw[4];
   const intCount = raw[5];
   const nodeCount = raw[6];
-  if (boolCount !== BOOL_COUNT || intCount !== INT_COUNT) {
+  const layout = SNAPSHOT_LAYOUTS.find(
+    (candidate) =>
+      candidate.boolKeys.length === boolCount && candidate.intKeys.length === intCount,
+  );
+  if (!layout) {
     return null;
   }
+
+  const totalCount = boolCount + intCount;
+  const boolBytes = Math.ceil(boolCount / 8);
+  const valuesSize = boolBytes + intCount * 2;
+  const unsavedBytes = Math.ceil(totalCount / 8);
+  const entryBaseSize = 2 + valuesSize + unsavedBytes;
 
   const view = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
   const valuesBySource: SourceValuesMap = {};
@@ -85,7 +88,7 @@ export function decodeGetSnapshotResponse(
   let allIncludedDefaults = nodeCount > 0;
 
   for (let n = 0; n < nodeCount; n++) {
-    if (pos + ENTRY_BASE_SIZE > raw.length) {
+    if (pos + entryBaseSize > raw.length) {
       return null;
     }
     const source = raw[pos];
@@ -93,22 +96,22 @@ export function decodeGetSnapshotResponse(
     const hasDefaults = (entryFlags & SNAP_FLAG_INCLUDE_DEFAULTS) !== 0;
     if (!hasDefaults) allIncludedDefaults = false;
 
-    const entrySize = hasDefaults ? ENTRY_BASE_SIZE + VALUES_SIZE : ENTRY_BASE_SIZE;
+    const entrySize = hasDefaults ? entryBaseSize + valuesSize : entryBaseSize;
     if (pos + entrySize > raw.length) {
       return null;
     }
 
     const valuesOff = pos + 2;
-    const unsavedOff = valuesOff + VALUES_SIZE;
-    const defaultsOff = unsavedOff + UNSAVED_BYTES;
+    const unsavedOff = valuesOff + valuesSize;
+    const defaultsOff = unsavedOff + unsavedBytes;
 
     const entries: Record<string, SettingEntry> = {};
     if (defaultCache && !defaultCache[source]) {
       defaultCache[source] = {};
     }
 
-    for (let i = 0; i < BOOL_COUNT; i++) {
-      const key = SNAPSHOT_BOOL_KEYS[i];
+    for (let i = 0; i < boolCount; i++) {
+      const key = layout.boolKeys[i];
       const schema = SCHEMA_BY_KEY[key];
       const val = getBit(raw, valuesOff, i);
       const hasUnsaved = getBit(raw, unsavedOff, i);
@@ -127,13 +130,13 @@ export function decodeGetSnapshotResponse(
       };
     }
 
-    for (let i = 0; i < INT_COUNT; i++) {
-      const key = SNAPSHOT_INT_KEYS[i];
+    for (let i = 0; i < intCount; i++) {
+      const key = layout.intKeys[i];
       const schema = SCHEMA_BY_KEY[key];
-      const val = view.getInt16(valuesOff + BOOL_BYTES + i * 2, true);
-      const hasUnsaved = getBit(raw, unsavedOff, BOOL_COUNT + i);
+      const val = view.getInt16(valuesOff + boolBytes + i * 2, true);
+      const hasUnsaved = getBit(raw, unsavedOff, boolCount + i);
       const defVal = hasDefaults
-        ? view.getInt16(defaultsOff + BOOL_BYTES + i * 2, true)
+        ? view.getInt16(defaultsOff + boolBytes + i * 2, true)
         : (defaultCache?.[source]?.[key] ?? schema.defaultValue);
       if (defaultCache && (hasDefaults || defaultCache[source][key] === undefined)) {
         defaultCache[source][key] = defVal;
