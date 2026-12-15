@@ -1,7 +1,8 @@
 import { useMemo, useRef, useState } from "react";
-import { connect as serial_connect } from "@zmkfirmware/zmk-studio-ts-client/transport/serial";
-import { connect as gatt_connect } from "@zmkfirmware/zmk-studio-ts-client/transport/gatt";
-import { ZMKConnection } from "@cormoran/zmk-studio-react-hook";
+import {
+  TrackpadConnectionContext,
+  useTrackpadConnection,
+} from "./useTrackpadConnection";
 import {
   IQS9151_SETTINGS_SCHEMA,
   type Lang,
@@ -18,7 +19,15 @@ import "./App.css";
 
 type ActiveTab = "pointer" | "inertia" | "gestures" | "testpad";
 
+const LANG_STORAGE_KEY = "iqs9151-trackpad-studio:lang";
+
 function detectInitialLang(): Lang {
+  try {
+    const saved = window.sessionStorage.getItem(LANG_STORAGE_KEY);
+    if (saved === "ja" || saved === "en") return saved;
+  } catch {
+    // Ignore storage access failures
+  }
   if (typeof navigator !== "undefined" && navigator.language.toLowerCase().startsWith("ja")) {
     return "ja";
   }
@@ -727,8 +736,36 @@ function AppHeader({ lang, isLiveConnected, onDisconnect, onToggleLang }: AppHea
 export function App() {
   const [lang, setLang] = useState<Lang>(detectInitialLang);
   const [demoMode, setDemoMode] = useState(false);
+  const connectionCtx = useTrackpadConnection();
+  const { state, isConnected, connect, cancelConnect, disconnect } = connectionCtx;
+  const { isLoading, connectingMethod, isDisconnecting, error, deviceInfo } = state;
 
-  const toggleLang = () => setLang((prev) => (prev === "ja" ? "en" : "ja"));
+  const toggleLang = () =>
+    setLang((prev) => {
+      const next: Lang = prev === "ja" ? "en" : "ja";
+      try {
+        window.sessionStorage.setItem(LANG_STORAGE_KEY, next);
+      } catch {
+        // Ignore storage access failures
+      }
+      return next;
+    });
+
+  const handleDisconnect = async () => {
+    const disconnectedKind = await disconnect();
+    // On Chromium/Windows (WinRT), BluetoothDeviceWinrt::DisconnectGatt() clears
+    // discovered GATT services without resetting gatt_session_, causing subsequent
+    // getPrimaryService() calls in the same tab to hang forever until the frame's
+    // WebBluetoothServiceImpl releases the adapter on reload.
+    if (disconnectedKind === "gatt") {
+      try {
+        window.sessionStorage.setItem(LANG_STORAGE_KEY, lang);
+      } catch {
+        // Ignore storage access failures
+      }
+      window.location.reload();
+    }
+  };
 
   if (demoMode) {
     return (
@@ -746,9 +783,11 @@ export function App() {
     );
   }
 
+  const busy = isLoading || isDisconnecting;
+
   return (
-    <ZMKConnection
-      renderDisconnected={({ connect, isLoading, error }) => (
+    <TrackpadConnectionContext.Provider value={connectionCtx}>
+      {!isConnected ? (
         <div className="app-shell">
           <AppHeader lang={lang} isLiveConnected={false} onToggleLang={toggleLang} />
           <main className="app-main">
@@ -770,6 +809,19 @@ export function App() {
                       ? "※ DYA Studio などの他タブ・アプリがキーボードに接続中の場合、ポート競合により接続できません。先に切断またはタブを閉じてから再試行してください。"
                       : "* If DYA Studio or another tab/app is connected to the keyboard, a port conflict will prevent connection. Disconnect or close it first, then retry."}
                   </div>
+                  {error.includes("getPrimaryService") && (
+                    <div style={{ marginTop: "8px" }}>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => window.location.reload()}
+                      >
+                        {lang === "ja"
+                          ? "ページを再読込して BLE をリセット"
+                          : "Reload Page to Reset BLE"}
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -777,33 +829,53 @@ export function App() {
                 <button
                   type="button"
                   className="btn btn-primary btn-lg"
-                  disabled={isLoading}
-                  onClick={() => void connect(serial_connect)}
+                  disabled={busy}
+                  onClick={() => void connect("serial")}
                 >
-                  {isLoading
+                  {isDisconnecting
                     ? lang === "ja"
-                      ? "接続中..."
-                      : "Connecting..."
-                    : lang === "ja"
-                      ? "USB (Serial) で接続"
-                      : "Connect via USB"}
+                      ? "切断中..."
+                      : "Disconnecting..."
+                    : isLoading && connectingMethod === "serial"
+                      ? lang === "ja"
+                        ? "USB 接続中..."
+                        : "Connecting via USB..."
+                      : lang === "ja"
+                        ? "USB (Serial) で接続"
+                        : "Connect via USB"}
                 </button>
                 <button
                   type="button"
                   className="btn btn-secondary btn-lg"
-                  disabled={isLoading}
-                  onClick={() => void connect(gatt_connect)}
+                  disabled={busy}
+                  onClick={() => void connect("gatt")}
                 >
-                  {lang === "ja" ? "Bluetooth (BLE) で接続" : "Connect via Bluetooth"}
+                  {isLoading && connectingMethod === "gatt"
+                    ? lang === "ja"
+                      ? "BLE 接続中..."
+                      : "Connecting via BLE..."
+                    : lang === "ja"
+                      ? "Bluetooth (BLE) で接続"
+                      : "Connect via Bluetooth"}
                 </button>
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-lg"
-                  disabled={isLoading}
-                  onClick={() => setDemoMode(true)}
-                >
-                  {lang === "ja" ? "デモモードで試す" : "Try Demo Mode"}
-                </button>
+                {isLoading ? (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-lg"
+                    onClick={cancelConnect}
+                  >
+                    {lang === "ja" ? "キャンセル" : "Cancel"}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-lg"
+                    disabled={busy}
+                    onClick={() => setDemoMode(true)}
+                  >
+                    {lang === "ja" ? "デモモードで試す" : "Try Demo Mode"}
+                  </button>
+                )}
               </div>
 
               <div className="connect-tip">
@@ -826,26 +898,25 @@ export function App() {
             </section>
           </main>
         </div>
-      )}
-      renderConnected={({ disconnect, deviceName }) => (
+      ) : (
         <div className="app-shell">
           <AppHeader
             lang={lang}
             isLiveConnected
-            onDisconnect={disconnect}
+            onDisconnect={() => void handleDisconnect()}
             onToggleLang={toggleLang}
           />
           <main className="app-main">
             <StudioWorkspace
               demoMode={false}
               lang={lang}
-              deviceName={deviceName}
-              onDisconnect={disconnect}
+              deviceName={deviceInfo?.name}
+              onDisconnect={() => void handleDisconnect()}
             />
           </main>
         </div>
       )}
-    />
+    </TrackpadConnectionContext.Provider>
   );
 }
 

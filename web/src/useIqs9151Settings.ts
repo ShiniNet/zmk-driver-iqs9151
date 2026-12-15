@@ -1,8 +1,9 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { call_rpc, MetaError } from "@zmkfirmware/zmk-studio-ts-client";
+import { MetaError } from "@zmkfirmware/zmk-studio-ts-client";
 import { LockState } from "@zmkfirmware/zmk-studio-ts-client/core";
 import { ErrorConditions } from "@zmkfirmware/zmk-studio-ts-client/meta";
-import { ZMKAppContext, ZMKCustomSubsystem } from "@cormoran/zmk-studio-react-hook";
+import { callManagedRpc } from "./studioRpc";
+import { TrackpadConnectionContext } from "./useTrackpadConnection";
 import {
   Notification as SettingsNotification,
   Request,
@@ -200,7 +201,7 @@ function formatRpcError(err: unknown, lang: Lang): string {
 }
 
 export function useIqs9151Settings(demoMode: boolean, lang: Lang) {
-  const zmkApp = useContext(ZMKAppContext);
+  const zmkApp = useContext(TrackpadConnectionContext);
   const [valuesBySource, setValuesBySource] = useState<SourceValuesMap>(() =>
     demoMode ? buildDemoState() : {},
   );
@@ -259,6 +260,8 @@ export function useIqs9151Settings(demoMode: boolean, lang: Lang) {
   useEffect(() => {
     const timers = debounceTimers.current;
     return () => {
+      loadSeqRef.current += 1;
+      lockSeqRef.current += 1;
       timers.forEach((t) => clearTimeout(t));
       timers.clear();
     };
@@ -277,7 +280,7 @@ export function useIqs9151Settings(demoMode: boolean, lang: Lang) {
     setIsCheckingLock(true);
     try {
       const response = await withTimeout(
-        call_rpc(connection, { core: { getLockState: true } }),
+        callManagedRpc(connection, { core: { getLockState: true } }),
         RPC_TIMEOUT_MS,
         "Timed out checking keyboard lock state.",
       );
@@ -309,13 +312,20 @@ export function useIqs9151Settings(demoMode: boolean, lang: Lang) {
       if (!connection || customSettingsSubIndex === undefined) {
         throw new Error("Custom settings RPC subsystem is not available.");
       }
-      const service = new ZMKCustomSubsystem(connection, customSettingsSubIndex);
       const payload = Request.encode(request).finish();
-      const raw = await withTimeout(
-        service.callRPC(payload),
+      const rpcRes = await withTimeout(
+        callManagedRpc(connection, {
+          custom: {
+            call: {
+              subsystemIndex: customSettingsSubIndex,
+              payload,
+            },
+          },
+        }),
         RPC_TIMEOUT_MS,
         "RPC request timed out.",
       );
+      const raw = rpcRes.custom?.call?.payload;
       if (!raw) {
         throw new Error("Empty RPC response from keyboard.");
       }
