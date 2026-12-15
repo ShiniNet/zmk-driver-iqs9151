@@ -785,3 +785,66 @@ export const IQS9151_SETTINGS_SCHEMA: SettingSchemaItem[] = [
 export const SCHEMA_BY_KEY: Record<string, SettingSchemaItem> = Object.fromEntries(
   IQS9151_SETTINGS_SCHEMA.map((item) => [item.key, item]),
 );
+
+/**
+ * Fixed binary snapshot field order (schema version 1).
+ * Must match iqs9151_snap_bool_settings[] and iqs9151_snap_int_settings[] in
+ * drivers/input/iqs9151_settings.c.
+ */
+export const SNAPSHOT_BOOL_KEYS = [
+  "ptr_cursor_inv_x",
+  "ptr_cursor_inv_y",
+  "ptr_scroll_inv_x",
+  "ptr_scroll_inv_y",
+  "in_cursor_enable",
+  "in_scroll_enable",
+  "1f_tap_enable",
+  "1f_tap_drag_enable",
+  "1f_drag_lock_enable",
+  "2f_tap_enable",
+  "2f_tap_drag_enable",
+  "2f_drag_lock_enable",
+  "2f_scroll_v_enable",
+  "2f_scroll_h_enable",
+  "2f_scroll_snap_enable",
+  "2f_pinch_enable",
+  "3f_tap_enable",
+  "3f_tap_drag_enable",
+  "3f_drag_lock_enable",
+] as const;
+
+export const SNAPSHOT_INT_KEYS = [
+  "ptr_cursor_speed",
+  "ptr_scroll_speed",
+  "ptr_rotation_deg",
+  "in_cursor_decay",
+  "in_cursor_window_ms",
+  "in_cursor_stale_ms",
+  "in_cursor_min_samples",
+  "in_cursor_min_speed",
+  "in_scroll_decay",
+  "in_scroll_window_ms",
+  "in_scroll_stale_ms",
+  "in_scroll_min_samples",
+  "in_scroll_min_speed",
+  "1f_tap_max_ms",
+  "1f_tap_move",
+  "1f_tap_drag_gap_ms",
+  "1f_drag_lock_ms",
+  "1f_drag_lock_timeout_ms",
+  "2f_tap_max_ms",
+  "2f_tap_move",
+  "2f_tap_drag_gap_ms",
+  "2f_drag_lock_ms",
+  "2f_drag_lock_timeout_ms",
+  "2f_scroll_start_move",
+  "2f_scroll_snap_angle",
+  "2f_pinch_start_dist",
+  "2f_pinch_wheel_gain",
+  "3f_tap_max_ms",
+  "3f_tap_move",
+  "3f_tap_drag_gap_ms",
+  "3f_drag_lock_ms",
+  "3f_drag_lock_timeout_ms",
+  "3f_swipe_threshold",
+] as const;

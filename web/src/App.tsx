@@ -181,6 +181,7 @@ function StudioWorkspace({ demoMode, lang, deviceName, onDisconnect }: StudioWor
     canEdit,
     isCheckingLock,
     isLoading,
+    loadProgress,
     isMutating,
     error,
     statusMessage,
@@ -262,19 +263,22 @@ function StudioWorkspace({ demoMode, lang, deviceName, onDisconnect }: StudioWor
   const editDisabled = isMutating || !canEdit;
 
   const renderSectionItems = (items: SettingSchemaItem[]) =>
-    items.map((item) => (
-      <SettingControlRow
-        key={item.key}
-        item={item}
-        lang={lang}
-        value={getValue(item)}
-        defaultValue={getDefault(item)}
-        hasUnsaved={isRowUnsaved(item.key)}
-        sidesDiffer={doesRowDifferAcrossSides(item.key)}
-        disabled={editDisabled || isDependencyDisabled(item)}
-        onChange={(val, immediate) => updateSetting(item.key, val, effectiveTarget, immediate)}
-      />
-    ));
+    items.map((item) => {
+      const isEntryLoaded = demoMode || Boolean(currentEntries[item.key]);
+      return (
+        <SettingControlRow
+          key={item.key}
+          item={item}
+          lang={lang}
+          value={getValue(item)}
+          defaultValue={getDefault(item)}
+          hasUnsaved={isRowUnsaved(item.key)}
+          sidesDiffer={doesRowDifferAcrossSides(item.key)}
+          disabled={editDisabled || !isEntryLoaded || isDependencyDisabled(item)}
+          onChange={(val, immediate) => updateSetting(item.key, val, effectiveTarget, immediate)}
+        />
+      );
+    });
 
   const unsavedAny = hasUnsavedForSource(effectiveTarget);
   const unsavedAnyNode = hasUnsavedForSource(SOURCE_ALL);
@@ -401,7 +405,7 @@ function StudioWorkspace({ demoMode, lang, deviceName, onDisconnect }: StudioWor
             type="button"
             className="btn btn-secondary"
             disabled={isLoading || isMutating}
-            onClick={() => void loadSettings()}
+            onClick={() => void loadSettings({ discoverNodes: true })}
           >
             {lang === "ja" ? "再読込" : "Reload"}
           </button>
@@ -459,6 +463,28 @@ function StudioWorkspace({ demoMode, lang, deviceName, onDisconnect }: StudioWor
 
         {error && <div className="alert alert-error">{error}</div>}
         {statusMessage && !error && <div className="alert alert-ok">{statusMessage}</div>}
+        {(isLoading || isMutating) && loadProgress && loadProgress.total > 0 && (
+          <div className="load-progress" role="status" aria-live="polite">
+            <div className="load-progress-meta">
+              <span>
+                {lang === "ja"
+                  ? "キーボードから設定を読み込み中..."
+                  : "Loading settings from keyboard..."}
+              </span>
+              <span>
+                {Math.min(loadProgress.received, loadProgress.total)} / {loadProgress.total}
+              </span>
+            </div>
+            <div className="load-progress-track">
+              <div
+                className="load-progress-fill"
+                style={{
+                  width: `${Math.min(100, Math.round((loadProgress.received / loadProgress.total) * 100))}%`,
+                }}
+              />
+            </div>
+          </div>
+        )}
       </section>
 
       {isLocked && (
