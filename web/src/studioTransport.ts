@@ -25,6 +25,219 @@ const GATT_STEP_TIMEOUT_MS = 8000;
 const GATT_STOP_NOTIF_TIMEOUT_MS = 2500;
 const GATT_DISCONNECT_WAIT_MS = 2000;
 const GATT_DISCONNECT_COOLDOWN_MS = 150;
+const WS_CONNECT_TIMEOUT_MS = 8000;
+const WS_CLOSE_TIMEOUT_MS = 2000;
+
+export type TestTransportFactory = (
+  kind: TransportKind,
+  signal?: AbortSignal,
+) => Promise<ManagedRpcTransport>;
+
+declare global {
+  interface Window {
+    __TRACKPAD_STUDIO_TEST_TRANSPORT__?: TestTransportFactory;
+  }
+}
+
+/**
+ * Resolves a local-only WebSocket bridge URL from `?wsBridge=ws://127.0.0.1:...`.
+ * Non-loopback hosts are strictly rejected so production builds remain safe.
+ */
+export function resolveLocalWsBridgeUrl(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const raw = params.get("wsBridge");
+    if (!raw) return null;
+    const parsed = new URL(raw);
+    if (parsed.protocol !== "ws:" && parsed.protocol !== "wss:") {
+      return null;
+    }
+    const host = parsed.hostname.toLowerCase();
+    if (host !== "127.0.0.1" && host !== "localhost" && host !== "::1" && host !== "[::1]") {
+      logWarn("WS", `Rejected non-loopback wsBridge host: ${parsed.hostname}`);
+      return null;
+    }
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+export async function connectWebSocketBridgeTransport(
+  url: string,
+  kind: TransportKind,
+  signal?: AbortSignal,
+): Promise<ManagedRpcTransport> {
+  if (signal?.aborted) {
+    throw new UserCancelledError("Connection cancelled", {});
+  }
+
+  logInfo("WS", `Connecting via local bridge (${kind}): ${url}`);
+  const ws = new WebSocket(url);
+  ws.binaryType = "arraybuffer";
+
+  let streamController: ReadableStreamDefaultController<Uint8Array> | null = null;
+  let streamClosed = false;
+  const bufferedChunks: Uint8Array[] = [];
+
+  const safeCloseController = () => {
+    if (streamClosed || !streamController) return;
+    streamClosed = true;
+    try {
+      streamController.close();
+    } catch {
+      // Stream may already be closed/errored; ignore safely.
+    }
+  };
+
+  const onMessage = (ev: MessageEvent) => {
+    if (streamClosed) return;
+    let bytes: Uint8Array | null = null;
+    if (ev.data instanceof ArrayBuffer) {
+      bytes = new Uint8Array(ev.data.slice(0));
+    } else if (ev.data instanceof Uint8Array) {
+      bytes = new Uint8Array(ev.data);
+    }
+    if (!bytes || bytes.length === 0) return;
+
+    if (streamController) {
+      try {
+        streamController.enqueue(bytes);
+      } catch {
+        // Ignore late frame after stream close
+      }
+    } else {
+      bufferedChunks.push(bytes);
+    }
+  };
+
+  ws.addEventListener("message", onMessage);
+
+  try {
+    await withStepTimeout(
+      new Promise<void>((resolve, reject) => {
+        const onOpen = () => {
+          cleanup();
+          resolve();
+        };
+        const onError = () => {
+          cleanup();
+          reject(new Error(`Failed to connect to local WebSocket bridge (${url}).`));
+        };
+        const onCloseBeforeOpen = (ev: CloseEvent) => {
+          cleanup();
+          reject(
+            new Error(
+              `Local WebSocket bridge closed before opening (code=${ev.code}${ev.reason ? `: ${ev.reason}` : ""}).`,
+            ),
+          );
+        };
+        const cleanup = () => {
+          ws.removeEventListener("open", onOpen);
+          ws.removeEventListener("error", onError);
+          ws.removeEventListener("close", onCloseBeforeOpen);
+        };
+        ws.addEventListener("open", onOpen, { once: true });
+        ws.addEventListener("error", onError, { once: true });
+        ws.addEventListener("close", onCloseBeforeOpen, { once: true });
+      }),
+      WS_CONNECT_TIMEOUT_MS,
+      kind,
+      "ws.open",
+      `Timed out connecting to local WebSocket bridge (${url}).`,
+      signal,
+    );
+  } catch (err) {
+    ws.removeEventListener("message", onMessage);
+    try {
+      ws.close();
+    } catch {
+      // Ignore close error
+    }
+    throw err;
+  }
+
+  const onClose = () => {
+    ws.removeEventListener("message", onMessage);
+    safeCloseController();
+  };
+  ws.addEventListener("close", onClose, { once: true });
+
+  const readable = new ReadableStream<Uint8Array>({
+    start(controller) {
+      streamController = controller;
+      while (bufferedChunks.length > 0 && !streamClosed) {
+        const chunk = bufferedChunks.shift();
+        if (chunk) controller.enqueue(chunk);
+      }
+      if (ws.readyState === WebSocket.CLOSING || ws.readyState === WebSocket.CLOSED) {
+        safeCloseController();
+      }
+    },
+    cancel() {
+      streamClosed = true;
+      streamController = null;
+      bufferedChunks.length = 0;
+    },
+  });
+
+  const writable = new WritableStream<Uint8Array>({
+    async write(chunk) {
+      if (ws.readyState !== WebSocket.OPEN) {
+        throw new Error("Local WebSocket bridge is disconnected.");
+      }
+      ws.send(chunk);
+    },
+  });
+
+  const abortController = new AbortController();
+  let closePromise: Promise<void> | null = null;
+  const close = (): Promise<void> => {
+    if (closePromise) return closePromise;
+    closePromise = (async () => {
+      ws.removeEventListener("message", onMessage);
+      if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
+        await new Promise<void>((resolve) => {
+          let done = false;
+          const finish = () => {
+            if (done) return;
+            done = true;
+            clearTimeout(timer);
+            ws.removeEventListener("close", finish);
+            resolve();
+          };
+          const timer = setTimeout(finish, WS_CLOSE_TIMEOUT_MS);
+          ws.addEventListener("close", finish, { once: true });
+          try {
+            ws.close();
+          } catch {
+            finish();
+          }
+        });
+      }
+      safeCloseController();
+    })();
+    return closePromise;
+  };
+
+  const onAbort = () => {
+    abortController.signal.removeEventListener("abort", onAbort);
+    void close();
+  };
+  abortController.signal.addEventListener("abort", onAbort);
+
+  const label = `ws-bridge(${kind})`;
+  logInfo("WS", `Local WebSocket bridge ready (${label})`);
+  return {
+    kind,
+    label,
+    abortController,
+    readable,
+    writable,
+    close,
+  };
+}
 
 // Minimal ambient interfaces for Web Serial & Web Bluetooth (no extra @types packages needed)
 interface WebSerialPort {
@@ -221,6 +434,14 @@ async function safeCloseSerialPort(port: WebSerialPort): Promise<void> {
 export async function connectSerialTransport(
   signal?: AbortSignal,
 ): Promise<ManagedRpcTransport> {
+  if (typeof window !== "undefined" && window.__TRACKPAD_STUDIO_TEST_TRANSPORT__) {
+    return window.__TRACKPAD_STUDIO_TEST_TRANSPORT__("serial", signal);
+  }
+  const wsBridgeUrl = resolveLocalWsBridgeUrl();
+  if (wsBridgeUrl) {
+    return connectWebSocketBridgeTransport(wsBridgeUrl, "serial", signal);
+  }
+
   const nav = navigator as WebSerialNavigator;
   if (!nav.serial) {
     throw new Error("Web Serial API is not supported in this browser.");
@@ -316,6 +537,14 @@ export async function connectSerialTransport(
 export async function connectGattTransport(
   signal?: AbortSignal,
 ): Promise<ManagedRpcTransport> {
+  if (typeof window !== "undefined" && window.__TRACKPAD_STUDIO_TEST_TRANSPORT__) {
+    return window.__TRACKPAD_STUDIO_TEST_TRANSPORT__("gatt", signal);
+  }
+  const wsBridgeUrl = resolveLocalWsBridgeUrl();
+  if (wsBridgeUrl) {
+    return connectWebSocketBridgeTransport(wsBridgeUrl, "gatt", signal);
+  }
+
   const nav = navigator as WebBluetoothNavigator;
   if (!nav.bluetooth) {
     throw new Error("Web Bluetooth API is not supported in this browser.");

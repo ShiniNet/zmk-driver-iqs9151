@@ -1,8 +1,9 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   TrackpadConnectionContext,
   useTrackpadConnection,
 } from "./useTrackpadConnection";
+import { resolveLocalWsBridgeUrl } from "./studioTransport";
 import {
   IQS9151_SETTINGS_SCHEMA,
   type Lang,
@@ -182,7 +183,10 @@ function SettingControlRow({
   const isModifiedFromDefault = value !== defaultValue;
 
   return (
-    <div className={`setting-row ${disabled ? "is-disabled" : ""}`}>
+    <div
+      className={`setting-row ${disabled ? "is-disabled" : ""}`}
+      data-setting-key={item.key}
+    >
       <div className="setting-info">
         <div className="setting-title-line">
           <span className="setting-label">{item.label[lang]}</span>
@@ -479,6 +483,7 @@ function StudioWorkspace({ demoMode, lang, deviceName, onDisconnect }: StudioWor
               <button
                 type="button"
                 className={`side-btn ${effectiveTarget === SOURCE_ALL ? "active" : ""}`}
+                data-testid="source-btn-all"
                 onClick={() => setSelectedSource(SOURCE_ALL)}
               >
                 {sourceDisplayName(SOURCE_ALL, lang)}
@@ -488,6 +493,7 @@ function StudioWorkspace({ demoMode, lang, deviceName, onDisconnect }: StudioWor
                   key={src}
                   type="button"
                   className={`side-btn ${effectiveTarget === src ? "active" : ""}`}
+                  data-testid={`source-btn-${src}`}
                   onClick={() => setSelectedSource(src)}
                 >
                   {sourceDisplayName(src, lang)}
@@ -502,6 +508,7 @@ function StudioWorkspace({ demoMode, lang, deviceName, onDisconnect }: StudioWor
           <button
             type="button"
             className={`btn ${unsavedAny && canEdit ? "btn-primary pulse" : "btn-primary"}`}
+            data-testid="btn-save"
             disabled={isLoading || isMutating || !canEdit}
             onClick={() => void saveAll(effectiveTarget)}
           >
@@ -510,6 +517,7 @@ function StudioWorkspace({ demoMode, lang, deviceName, onDisconnect }: StudioWor
           <button
             type="button"
             className="btn btn-secondary"
+            data-testid="btn-discard"
             disabled={isLoading || isMutating || !canEdit || !unsavedAny}
             onClick={() => void discardAll(effectiveTarget)}
           >
@@ -518,6 +526,7 @@ function StudioWorkspace({ demoMode, lang, deviceName, onDisconnect }: StudioWor
           <button
             type="button"
             className="btn btn-secondary"
+            data-testid="btn-reload"
             disabled={isLoading || isMutating}
             onClick={() => void loadSettings({ discoverNodes: true })}
           >
@@ -526,6 +535,7 @@ function StudioWorkspace({ demoMode, lang, deviceName, onDisconnect }: StudioWor
           <button
             type="button"
             className="btn btn-danger"
+            data-testid="btn-reset"
             disabled={isLoading || isMutating || !canEdit}
             onClick={() => {
               const targetLabel = sourceDisplayName(effectiveTarget, lang);
@@ -540,12 +550,18 @@ function StudioWorkspace({ demoMode, lang, deviceName, onDisconnect }: StudioWor
             {lang === "ja" ? "初期化 (Reset)" : "Reset Defaults"}
           </button>
           <div className="toolbar-spacer" />
-          <button type="button" className="btn btn-ghost" onClick={handleExport}>
+          <button
+            type="button"
+            className="btn btn-ghost"
+            data-testid="btn-export"
+            onClick={handleExport}
+          >
             {lang === "ja" ? "JSON 出力" : "Export JSON"}
           </button>
           <button
             type="button"
             className="btn btn-ghost"
+            data-testid="btn-import"
             disabled={isLoading || isMutating || !canEdit}
             onClick={() => fileInputRef.current?.click()}
           >
@@ -555,6 +571,7 @@ function StudioWorkspace({ demoMode, lang, deviceName, onDisconnect }: StudioWor
             ref={fileInputRef}
             type="file"
             accept="application/json"
+            data-testid="input-import-file"
             style={{ display: "none" }}
             onChange={(e) => {
               const f = e.target.files?.[0];
@@ -562,7 +579,12 @@ function StudioWorkspace({ demoMode, lang, deviceName, onDisconnect }: StudioWor
               e.target.value = "";
             }}
           />
-          <button type="button" className="btn btn-ghost" onClick={onDisconnect}>
+          <button
+            type="button"
+            className="btn btn-ghost"
+            data-testid="btn-disconnect"
+            onClick={onDisconnect}
+          >
             {lang === "ja" ? "切断" : "Disconnect"}
           </button>
         </div>
@@ -575,8 +597,10 @@ function StudioWorkspace({ demoMode, lang, deviceName, onDisconnect }: StudioWor
           </p>
         )}
 
-        {error && <div className="alert alert-error">{error}</div>}
-        {statusMessage && !error && <div className="alert alert-ok">{statusMessage}</div>}
+        {error && <div className="alert alert-error" data-testid="workspace-error">{error}</div>}
+        {statusMessage && !error && (
+          <div className="alert alert-ok" data-testid="workspace-status">{statusMessage}</div>
+        )}
         {(isLoading || isMutating) && loadProgress && loadProgress.total > 0 && (
           <div className="load-progress" role="status" aria-live="polite">
             <div className="load-progress-meta">
@@ -602,7 +626,7 @@ function StudioWorkspace({ demoMode, lang, deviceName, onDisconnect }: StudioWor
       </section>
 
       {isLocked && (
-        <section className="lock-banner" role="alert" aria-live="polite">
+        <section className="lock-banner" role="alert" aria-live="polite" data-testid="lock-banner">
           <div className="lock-banner-body">
             <div className="lock-banner-title">
               {lang === "ja"
@@ -645,6 +669,7 @@ function StudioWorkspace({ demoMode, lang, deviceName, onDisconnect }: StudioWor
           role="tab"
           aria-selected={activeTab === "pointer"}
           className={`tab-btn ${activeTab === "pointer" ? "active" : ""}`}
+          data-testid="tab-pointer"
           onClick={() => setActiveTab("pointer")}
         >
           {lang === "ja" ? "ポインター・回転" : "Pointer & Rotation"}
@@ -654,6 +679,7 @@ function StudioWorkspace({ demoMode, lang, deviceName, onDisconnect }: StudioWor
           role="tab"
           aria-selected={activeTab === "inertia"}
           className={`tab-btn ${activeTab === "inertia" ? "active" : ""}`}
+          data-testid="tab-inertia"
           onClick={() => setActiveTab("inertia")}
         >
           {lang === "ja" ? "慣性 (Inertia)" : "Inertia"}
@@ -663,6 +689,7 @@ function StudioWorkspace({ demoMode, lang, deviceName, onDisconnect }: StudioWor
           role="tab"
           aria-selected={activeTab === "gestures"}
           className={`tab-btn ${activeTab === "gestures" ? "active" : ""}`}
+          data-testid="tab-gestures"
           onClick={() => setActiveTab("gestures")}
         >
           {lang === "ja" ? "ジェスチャー (1F/2F/3F)" : "Gestures (1F/2F/3F)"}
@@ -672,6 +699,7 @@ function StudioWorkspace({ demoMode, lang, deviceName, onDisconnect }: StudioWor
           role="tab"
           aria-selected={activeTab === "testpad"}
           className={`tab-btn ${activeTab === "testpad" ? "active" : ""}`}
+          data-testid="tab-testpad"
           onClick={() => setActiveTab("testpad")}
         >
           {lang === "ja" ? "テストパッド" : "Test Pad"}
@@ -928,6 +956,19 @@ export function App() {
   const { state, isConnected, connect, cancelConnect, disconnect } = connectionCtx;
   const { isLoading, connectingMethod, isDisconnecting, error, deviceInfo } = state;
 
+  // Optional auto-connect when launched with a local WebSocket bridge (`?wsBridge=...&autoConnect=serial|gatt`).
+  const autoConnectRanRef = useRef(false);
+  useEffect(() => {
+    if (autoConnectRanRef.current) return;
+    if (!resolveLocalWsBridgeUrl()) return;
+    const params = new URLSearchParams(window.location.search);
+    const auto = params.get("autoConnect");
+    if (auto === "serial" || auto === "gatt") {
+      autoConnectRanRef.current = true;
+      void connect(auto);
+    }
+  }, [connect]);
+
   const toggleLang = () =>
     setLang((prev) => {
       const next: Lang = prev === "ja" ? "en" : "ja";
@@ -1017,6 +1058,7 @@ export function App() {
                 <button
                   type="button"
                   className="btn btn-primary btn-lg"
+                  data-testid="btn-connect-serial"
                   disabled={busy}
                   onClick={() => void connect("serial")}
                 >
@@ -1035,6 +1077,7 @@ export function App() {
                 <button
                   type="button"
                   className="btn btn-secondary btn-lg"
+                  data-testid="btn-connect-gatt"
                   disabled={busy}
                   onClick={() => void connect("gatt")}
                 >
@@ -1050,6 +1093,7 @@ export function App() {
                   <button
                     type="button"
                     className="btn btn-ghost btn-lg"
+                    data-testid="btn-cancel-connect"
                     onClick={cancelConnect}
                   >
                     {lang === "ja" ? "キャンセル" : "Cancel"}
@@ -1058,6 +1102,7 @@ export function App() {
                   <button
                     type="button"
                     className="btn btn-ghost btn-lg"
+                    data-testid="btn-demo-mode"
                     disabled={busy}
                     onClick={() => setDemoMode(true)}
                   >
