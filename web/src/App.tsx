@@ -806,18 +806,22 @@ export function App() {
                 </button>
               </div>
 
-              <div className="connect-warning" role="note">
-                <strong>{lang === "ja" ? "注意:" : "Note:"}</strong>{" "}
-                {lang === "ja"
-                  ? "DYA Studio（および ZMK Studio・シリアルモニタ等の他ツール）とはポートが競合するため同時使用できません。接続前に DYA Studio 側で切断するか、タブを閉じてから接続してください。"
-                  : "This tool cannot be used simultaneously with DYA Studio (or other tools such as ZMK Studio or serial monitors) due to port conflicts. Please disconnect in DYA Studio or close its tab before connecting."}
-              </div>
-
               <div className="connect-tip">
-                <strong>{lang === "ja" ? "ヒント:" : "Tip:"}</strong>{" "}
-                {lang === "ja"
-                  ? "BLE 経由で接続する場合は接続前に、USB 経由で接続する場合は設定を変更する前に、キーボードの Studio Unlock キー（&studio_unlock）を押してください。Chrome / Edge 推奨。"
-                  : "Press your keyboard's Studio Unlock key (&studio_unlock) before connecting via BLE, or before editing settings over USB. Chrome or Edge is recommended."}
+                <div className="connect-tip-title">
+                  <strong>{lang === "ja" ? "ヒント:" : "Tips:"}</strong>
+                </div>
+                <ul className="connect-tip-list">
+                  <li>
+                    {lang === "ja"
+                      ? "BLE 経由で接続する場合は接続前に、USB 経由で接続する場合は設定を変更する前に、キーボードの Studio Unlock キー（&studio_unlock）を押してください。Chrome / Edge 推奨。"
+                      : "Press your keyboard's Studio Unlock key (&studio_unlock) before connecting via BLE, or before editing settings over USB. Chrome or Edge is recommended."}
+                  </li>
+                  <li>
+                    {lang === "ja"
+                      ? "DYA Studio（および ZMK Studio・シリアルモニタ等の他ツール）とはポートが競合するため同時使用できません。接続前に DYA Studio 側で切断するか、タブを閉じてから接続してください。"
+                      : "This tool cannot be used simultaneously with DYA Studio (or other tools such as ZMK Studio or serial monitors) due to port conflicts. Disconnect in DYA Studio or close its tab before connecting."}
+                  </li>
+                </ul>
               </div>
             </section>
           </main>

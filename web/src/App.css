@@ -129,21 +129,6 @@ body {
   margin: 24px 0 20px;
 }
 
-.connect-warning {
-  background: color-mix(in srgb, var(--warn) 12%, transparent);
-  border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent);
-  border-radius: 10px;
-  padding: 12px 14px;
-  margin-bottom: 12px;
-  font-size: 0.84rem;
-  color: var(--text);
-  text-align: left;
-}
-
-.connect-warning strong {
-  color: var(--warn-text);
-}
-
 .connect-error {
   margin-top: 16px;
   text-align: left;
@@ -164,6 +149,18 @@ body {
   font-size: 0.84rem;
   color: var(--muted);
   text-align: left;
+}
+
+.connect-tip-title {
+  margin-bottom: 6px;
+}
+
+.connect-tip-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
 .btn {

@@ -34,10 +34,72 @@ export interface SettingEntry {
 
 export type SourceValuesMap = Record<number, Record<string, SettingEntry>>;
 
-const LIST_QUIET_TIMEOUT_MS = 1200;
-const LIST_OVERALL_TIMEOUT_MS = 20000;
+const PROBE_KEY = "ptr_rotation_deg";
+const LIST_PREFIXES = [
+  "ptr_cursor_",
+  "ptr_scroll_",
+  "ptr_rotation_",
+  "in_cursor_",
+  "in_scroll_",
+  "1f_tap_",
+  "1f_drag_",
+  "2f_tap_",
+  "2f_drag_",
+  "2f_scroll_",
+  "2f_pinch_",
+  "3f_tap_",
+  "3f_drag_",
+  "3f_swipe_",
+] as const;
+
+const PROBE_INITIAL_QUIET_MS = 1200;
+const PROBE_KNOWN_QUIET_MS = 1600;
+const PROBE_EXTRA_NODE_QUIET_MS = 350;
+const CHUNK_CENTRAL_QUIET_MS = 700;
+const CHUNK_PERIPHERAL_QUIET_MS = 1000;
+const CHUNK_SINGLE_KEY_TIMEOUT_MS = 1400;
+const CHUNK_OVERALL_TIMEOUT_MS = 4500;
+const CHUNK_CENTRAL_GAP_MS = 60;
+const CHUNK_PERIPHERAL_GAP_MS = 100;
 const RPC_TIMEOUT_MS = 6000;
 const WRITE_DEBOUNCE_MS = 250;
+const CENTRAL_IMPORT_WRITE_GAP_MS = 30;
+const PERIPHERAL_WRITE_ACK_TIMEOUT_MS = 1200;
+const PERIPHERAL_WRITE_POST_ACK_MS = 60;
+const PERIPHERAL_RETRY_POST_ACK_MS = 120;
+const PERIPHERAL_POST_WRITE_SETTLE_MS = 400;
+const PERIPHERAL_POST_MUTATION_SETTLE_MS = 600;
+const RELOAD_MISSING_SOURCE_RETRY_DELAY_MS = 500;
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function upsertSettingToMap(map: SourceValuesMap, s: Setting): boolean {
+  const schema = SCHEMA_BY_KEY[s.key];
+  const parsedVal = extractSettingValue(s);
+  if (!schema || parsedVal === undefined) return false;
+  const src = s.source ?? 0;
+  if (!map[src]) map[src] = {};
+  const defVal =
+    s.defaultValue?.boolValue ??
+    s.defaultValue?.int32Value ??
+    schema.defaultValue;
+  map[src][s.key] = {
+    key: s.key,
+    source: src,
+    value: parsedVal,
+    hasUnsavedValue: Boolean(s.hasUnsavedValue),
+    defaultValue: defVal,
+  };
+  return true;
+}
+
+function hasUnsavedInSources(map: SourceValuesMap, targetSources: number[]): boolean {
+  return targetSources.some((src) =>
+    Object.values(map[src] ?? {}).some((entry) => entry.hasUnsavedValue),
+  );
+}
 
 function extractSettingValue(setting: Setting): boolean | number | undefined {
   const v = setting.value;
@@ -98,11 +160,19 @@ class SettingWriteRejectedError extends Error {
   }
 }
 
+function isStreamCorruptedError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return /Expected SoF|Unexpected SoF|ReadableStream|locked to a reader|GATT|No response/i.test(
+    msg,
+  );
+}
+
 function isLockRelatedError(err: unknown): boolean {
   if (err instanceof SettingWriteRejectedError) return err.isLockError;
   if (err instanceof MetaError && err.condition === ErrorConditions.UNLOCK_REQUIRED) {
     return true;
   }
+  if (isStreamCorruptedError(err)) return false;
   const msg = err instanceof Error ? err.message : String(err);
   return /unlock|locked|permission|denied|unauthoriz|secure/i.test(msg);
 }
@@ -113,7 +183,16 @@ function formatLockedMessage(lang: Lang): string {
     : "Keyboard is locked so changes cannot be applied. Press your keyboard's Studio Unlock key (&studio_unlock) and try again.";
 }
 
+function formatStreamErrorMessage(lang: Lang): string {
+  return lang === "ja"
+    ? "通信フレームが乱れたか接続が途切れました（BLE 通信混雑など）。一度「切断」してから再接続してください。"
+    : "Communication stream was interrupted (e.g. BLE congestion). Please disconnect and reconnect.";
+}
+
 function formatRpcError(err: unknown, lang: Lang): string {
+  if (isStreamCorruptedError(err)) {
+    return formatStreamErrorMessage(lang);
+  }
   if (isLockRelatedError(err)) {
     return formatLockedMessage(lang);
   }
@@ -138,9 +217,11 @@ export function useIqs9151Settings(demoMode: boolean, lang: Lang) {
   const loadSeqRef = useRef(0);
   const lockSeqRef = useRef(0);
   const lockStateRef = useRef<StudioLockState>(lockState);
+  const valuesBySourceRef = useRef<SourceValuesMap>(valuesBySource);
   const langRef = useRef<Lang>(lang);
   langRef.current = lang;
   lockStateRef.current = lockState;
+  valuesBySourceRef.current = valuesBySource;
 
   const connection = zmkApp?.state.connection ?? null;
   const onNotification = zmkApp?.onNotification;
@@ -247,119 +328,289 @@ export function useIqs9151Settings(demoMode: boolean, lang: Lang) {
     [connection, customSettingsSubIndex],
   );
 
-  const loadSettings = useCallback(async (options?: { preserveError?: boolean }) => {
-    if (demoMode) {
-      setStatusMessage("Demo settings loaded.");
-      return;
-    }
-    if (!onNotification || customSettingsSubIndex === undefined || iqsSubIndex === undefined) {
-      return;
-    }
+  const loadSettings = useCallback(
+    async (options?: {
+      preserveError?: boolean;
+      expectedSources?: number[];
+      preserveMissingSources?: boolean;
+    }): Promise<SourceValuesMap | null> => {
+      if (demoMode) {
+        setStatusMessage("Demo settings loaded.");
+        return valuesBySourceRef.current;
+      }
+      if (!onNotification || customSettingsSubIndex === undefined || iqsSubIndex === undefined) {
+        return null;
+      }
 
-    const seq = ++loadSeqRef.current;
-    setIsLoading(true);
-    if (!options?.preserveError) {
-      setError(null);
-    }
+      const seq = ++loadSeqRef.current;
+      const prevValues = valuesBySourceRef.current;
+      const knownSources =
+        options?.expectedSources ??
+        Object.keys(prevValues)
+          .map(Number)
+          .sort((a, b) => a - b);
 
-    const collected: Setting[] = [];
-    let quietTimer: ReturnType<typeof setTimeout> | undefined;
-    let resolved = false;
-    let resolveDone = () => {};
-
-    const donePromise = new Promise<void>((resolve) => {
-      resolveDone = resolve;
-    });
-
-    const finish = () => {
-      if (resolved) return;
-      resolved = true;
-      if (quietTimer) clearTimeout(quietTimer);
-      resolveDone();
-    };
-
-    const bumpQuiet = () => {
-      if (quietTimer) clearTimeout(quietTimer);
-      quietTimer = setTimeout(finish, LIST_QUIET_TIMEOUT_MS);
-    };
-
-    const unsubscribe = onNotification({
-      type: "custom",
-      subsystemIndex: customSettingsSubIndex,
-      callback: (customNotif) => {
-        if (loadSeqRef.current !== seq) return;
-        try {
-          const decoded = SettingsNotification.decode(customNotif.payload);
-          const item = decoded.setting;
-          if (
-            item &&
-            item.kind === SettingNotificationKind.SETTING_NOTIFICATION_KIND_LIST_ITEM &&
-            item.setting &&
-            item.setting.customSubsystemIndex === iqsSubIndex
-          ) {
-            collected.push(item.setting);
-            bumpQuiet();
-          }
-        } catch {
-          // Ignore unrelated or malformed notifications
-        }
-      },
-    });
-
-    try {
-      await callRpc(
-        Request.create({
-          listSettings: {
-            scope: {
-              customSubsystemIndex: iqsSubIndex,
-              source: SOURCE_ALL,
-            },
-            requireMeta: false,
-            requireDefault: true,
-          },
-        }),
-      );
-      if (loadSeqRef.current !== seq) return;
-      bumpQuiet();
-      await withTimeout(
-        donePromise,
-        LIST_OVERALL_TIMEOUT_MS,
-        "Timed out receiving settings list.",
-      );
-      if (loadSeqRef.current !== seq) return;
+      setIsLoading(true);
+      if (!options?.preserveError) {
+        setError(null);
+      }
 
       const nextMap: SourceValuesMap = {};
-      for (const s of collected) {
-        const schema = SCHEMA_BY_KEY[s.key];
-        const parsedVal = extractSettingValue(s);
-        if (!schema || parsedVal === undefined) continue;
-        const src = s.source ?? 0;
-        if (!nextMap[src]) nextMap[src] = {};
-        const defVal =
-          s.defaultValue?.boolValue ??
-          s.defaultValue?.int32Value ??
-          schema.defaultValue;
-        nextMap[src][s.key] = {
-          key: s.key,
-          source: src,
-          value: parsedVal,
-          hasUnsavedValue: Boolean(s.hasUnsavedValue),
-          defaultValue: defVal,
+
+      const fetchListScope = async (params: {
+        scopeSource: number;
+        key?: string;
+        keyPrefix?: string;
+        quietMs: number;
+        overallMs: number;
+        isComplete: (seenSources: Set<number>, receivedBySource: Map<number, Set<string>>) => boolean;
+        dynamicQuietMs?: (seenSources: Set<number>) => number;
+      }): Promise<void> => {
+        const seenSources = new Set<number>();
+        const receivedBySource = new Map<number, Set<string>>();
+        let quietTimer: ReturnType<typeof setTimeout> | undefined;
+        let resolved = false;
+        let resolveDone = () => {};
+
+        const donePromise = new Promise<void>((resolve) => {
+          resolveDone = resolve;
+        });
+
+        const finish = () => {
+          if (resolved) return;
+          resolved = true;
+          if (quietTimer) clearTimeout(quietTimer);
+          resolveDone();
         };
+
+        const bumpQuiet = () => {
+          if (resolved) return;
+          if (params.isComplete(seenSources, receivedBySource)) {
+            finish();
+            return;
+          }
+          if (quietTimer) clearTimeout(quietTimer);
+          const delay = params.dynamicQuietMs ? params.dynamicQuietMs(seenSources) : params.quietMs;
+          quietTimer = setTimeout(finish, delay);
+        };
+
+        const unsubscribe = onNotification({
+          type: "custom",
+          subsystemIndex: customSettingsSubIndex,
+          callback: (customNotif) => {
+            if (loadSeqRef.current !== seq) return;
+            try {
+              const decoded = SettingsNotification.decode(customNotif.payload);
+              const item = decoded.setting;
+              if (
+                item &&
+                item.kind === SettingNotificationKind.SETTING_NOTIFICATION_KIND_LIST_ITEM &&
+                item.setting &&
+                item.setting.customSubsystemIndex === iqsSubIndex
+              ) {
+                if (upsertSettingToMap(nextMap, item.setting)) {
+                  const src = item.setting.source ?? 0;
+                  seenSources.add(src);
+                  let keys = receivedBySource.get(src);
+                  if (!keys) {
+                    keys = new Set<string>();
+                    receivedBySource.set(src, keys);
+                  }
+                  keys.add(item.setting.key);
+                }
+                bumpQuiet();
+              }
+            } catch {
+              // Ignore unrelated or malformed notifications
+            }
+          },
+        });
+
+        try {
+          await callRpc(
+            Request.create({
+              listSettings: {
+                scope: {
+                  customSubsystemIndex: iqsSubIndex,
+                  source: params.scopeSource,
+                  ...(params.key !== undefined ? { key: params.key } : {}),
+                  ...(params.keyPrefix !== undefined ? { keyPrefix: params.keyPrefix } : {}),
+                },
+                requireMeta: false,
+                requireDefault: true,
+              },
+            }),
+          );
+          if (loadSeqRef.current !== seq) return;
+          bumpQuiet();
+          await withTimeout(
+            donePromise,
+            params.overallMs,
+            "Timed out receiving settings list.",
+          );
+        } finally {
+          if (quietTimer) clearTimeout(quietTimer);
+          unsubscribe();
+        }
+      };
+
+      try {
+        // Step 1: Discover active nodes using a single-key probe (minimal BLE traffic).
+        const runProbe = async (requiredSources: number[]) => {
+          await fetchListScope({
+            scopeSource: SOURCE_ALL,
+            key: PROBE_KEY,
+            quietMs:
+              requiredSources.length > 0 ? PROBE_KNOWN_QUIET_MS : PROBE_INITIAL_QUIET_MS,
+            overallMs: CHUNK_OVERALL_TIMEOUT_MS,
+            isComplete: (seen) =>
+              requiredSources.length > 0 && requiredSources.every((src) => seen.has(src)),
+            dynamicQuietMs: (seen) => {
+              if (requiredSources.length > 0) {
+                return requiredSources.every((src) => seen.has(src))
+                  ? 0
+                  : PROBE_KNOWN_QUIET_MS;
+              }
+              return seen.size >= 2 ? PROBE_EXTRA_NODE_QUIET_MS : PROBE_INITIAL_QUIET_MS;
+            },
+          });
+        };
+
+        await runProbe(knownSources);
+        if (loadSeqRef.current !== seq) return null;
+
+        const missingProbeSources = knownSources.filter((src) => !nextMap[src]);
+        if (missingProbeSources.length > 0) {
+          await sleep(RELOAD_MISSING_SOURCE_RETRY_DELAY_MS);
+          if (loadSeqRef.current !== seq) return null;
+          await runProbe(missingProbeSources);
+          if (loadSeqRef.current !== seq) return null;
+        }
+
+        const discoveredSources = Array.from(
+          new Set<number>([...Object.keys(nextMap).map(Number), ...knownSources]),
+        ).sort((a, b) => a - b);
+        const targetSources = discoveredSources.length > 0 ? discoveredSources : [SOURCE_CENTRAL];
+
+        await sleep(CHUNK_PERIPHERAL_GAP_MS);
+
+        // Step 2: Fetch each node sequentially in small keyPrefix chunks (<= 6 items each)
+        // so BLE GATT indications and split-relay notifications never collide or overflow.
+        for (const src of targetSources) {
+          if (loadSeqRef.current !== seq) return null;
+          const isCentral = src === SOURCE_CENTRAL;
+
+          for (const prefix of LIST_PREFIXES) {
+            if (loadSeqRef.current !== seq) return null;
+            const prefixKeys = IQS9151_SETTINGS_SCHEMA.map((item) => item.key).filter((key) =>
+              key.startsWith(prefix),
+            );
+            if (prefixKeys.length === 0) continue;
+            // Only skip if EVERY key in this prefix was already fetched (e.g. PROBE_KEY).
+            if (prefixKeys.every((key) => Boolean(nextMap[src]?.[key]))) continue;
+
+            await fetchListScope({
+              scopeSource: src,
+              keyPrefix: prefix,
+              quietMs: isCentral ? CHUNK_CENTRAL_QUIET_MS : CHUNK_PERIPHERAL_QUIET_MS,
+              overallMs: CHUNK_OVERALL_TIMEOUT_MS,
+              isComplete: (_seen, receivedBySource) => {
+                const received = receivedBySource.get(src);
+                return Boolean(received && prefixKeys.every((key) => received.has(key)));
+              },
+            });
+
+            await sleep(isCentral ? CHUNK_CENTRAL_GAP_MS : CHUNK_PERIPHERAL_GAP_MS);
+          }
+
+          // Step 3: Backfill any individual keys still missing (up to 2 passes).
+          // Central uses synchronous getSetting RPC; Peripheral uses single-key listSettings.
+          for (let pass = 0; pass < 2; pass++) {
+            if (loadSeqRef.current !== seq) return null;
+            const missingKeys = IQS9151_SETTINGS_SCHEMA.map((item) => item.key).filter(
+              (key) => !nextMap[src]?.[key],
+            );
+            if (missingKeys.length === 0) break;
+            if (!nextMap[src] && pass > 0) {
+              // Node did not respond at all; don't issue 52 single-key probes for an offline peripheral.
+              break;
+            }
+            if (!nextMap[src] && !isCentral) {
+              break;
+            }
+
+            if (isCentral) {
+              for (const key of missingKeys) {
+                if (loadSeqRef.current !== seq) return null;
+                try {
+                  const res = await callRpc(
+                    Request.create({
+                      getSetting: {
+                        setting: {
+                          customSubsystemIndex: iqsSubIndex,
+                          key,
+                          source: SOURCE_CENTRAL,
+                        },
+                        requireMeta: false,
+                        requireDefault: true,
+                      },
+                    }),
+                  );
+                  if (res.getSetting?.setting) {
+                    upsertSettingToMap(nextMap, res.getSetting.setting);
+                  }
+                } catch {
+                  // Ignore single-key fallback error and continue
+                }
+              }
+            } else {
+              await sleep(120);
+              for (const key of missingKeys) {
+                if (loadSeqRef.current !== seq) return null;
+                await fetchListScope({
+                  scopeSource: src,
+                  key,
+                  quietMs: CHUNK_SINGLE_KEY_TIMEOUT_MS,
+                  overallMs: CHUNK_OVERALL_TIMEOUT_MS,
+                  isComplete: () => Boolean(nextMap[src]?.[key]),
+                });
+                await sleep(CHUNK_PERIPHERAL_GAP_MS);
+              }
+            }
+          }
+        }
+
+        const stillMissingSources = knownSources.filter(
+          (src) => !nextMap[src] || Object.keys(nextMap[src]).length === 0,
+        );
+
+        if (
+          (options?.preserveMissingSources || Object.keys(nextMap).length === 0) &&
+          stillMissingSources.length > 0
+        ) {
+          for (const src of stillMissingSources) {
+            if (prevValues[src]) {
+              nextMap[src] = prevValues[src];
+            }
+          }
+        }
+
+        valuesBySourceRef.current = nextMap;
+        setValuesBySource(nextMap);
+        return nextMap;
+      } catch (err) {
+        if (loadSeqRef.current === seq) {
+          setError(formatRpcError(err, langRef.current));
+        }
+        return null;
+      } finally {
+        if (loadSeqRef.current === seq) {
+          setIsLoading(false);
+        }
       }
-      setValuesBySource(nextMap);
-    } catch (err) {
-      if (loadSeqRef.current === seq) {
-        setError(formatRpcError(err, langRef.current));
-      }
-    } finally {
-      if (quietTimer) clearTimeout(quietTimer);
-      unsubscribe();
-      if (loadSeqRef.current === seq) {
-        setIsLoading(false);
-      }
-    }
-  }, [demoMode, onNotification, customSettingsSubIndex, iqsSubIndex, callRpc]);
+    },
+    [demoMode, onNotification, customSettingsSubIndex, iqsSubIndex, callRpc],
+  );
 
   const loadSettingsRef = useRef(loadSettings);
   loadSettingsRef.current = loadSettings;
@@ -430,7 +681,7 @@ export function useIqs9151Settings(demoMode: boolean, lang: Lang) {
       key: string,
       value: boolean | number,
       targetSource: number,
-      options?: { rethrow?: boolean },
+      options?: { rethrow?: boolean; skipReloadOnError?: boolean },
     ) => {
       const schema = SCHEMA_BY_KEY[key];
       if (!schema) return;
@@ -501,7 +752,9 @@ export function useIqs9151Settings(demoMode: boolean, lang: Lang) {
           void refreshLockState();
         }
         setError(formatRpcError(err, langRef.current));
-        await loadSettings({ preserveError: true });
+        if (!options?.skipReloadOnError) {
+          await loadSettings({ preserveError: true, preserveMissingSources: true });
+        }
         if (options?.rethrow) throw err;
       } finally {
         setPendingKeys((p) => {
@@ -598,20 +851,54 @@ export function useIqs9151Settings(demoMode: boolean, lang: Lang) {
           setError(formatLockedMessage(langRef.current));
           return;
         }
-        await callRpc(
-          Request.create({
-            saveSettings: {
-              scope: {
-                customSubsystemIndex: iqsSubIndex,
-                source: targetSource,
+        const knownSources = Object.keys(valuesBySourceRef.current).map(Number);
+        const sendSave = async (src: number) => {
+          await callRpc(
+            Request.create({
+              saveSettings: {
+                scope: {
+                  customSubsystemIndex: iqsSubIndex,
+                  source: src,
+                },
               },
-            },
-          }),
-        );
-        await loadSettings();
-        setStatusMessage(
-          langRef.current === "ja" ? "Flash へ保存しました。" : "Saved to Flash!",
-        );
+            }),
+          );
+          if (src !== SOURCE_CENTRAL) {
+            await sleep(PERIPHERAL_POST_MUTATION_SETTLE_MS);
+          }
+        };
+
+        await sendSave(targetSource);
+        let reloaded = await loadSettings({
+          expectedSources: knownSources,
+          preserveMissingSources: true,
+        });
+
+        // If a peripheral save relay packet was dropped over BLE, retry once for still-dirty peripherals.
+        if (reloaded && targetSource !== SOURCE_CENTRAL) {
+          const targetedPeripherals =
+            targetSource === SOURCE_ALL
+              ? knownSources.filter((src) => src !== SOURCE_CENTRAL)
+              : [targetSource];
+          const stillDirty = targetedPeripherals.filter((src) =>
+            hasUnsavedInSources(reloaded!, [src]),
+          );
+          if (stillDirty.length > 0) {
+            for (const src of stillDirty) {
+              await sendSave(src);
+            }
+            reloaded = await loadSettings({
+              expectedSources: knownSources,
+              preserveMissingSources: true,
+            });
+          }
+        }
+
+        if (reloaded) {
+          setStatusMessage(
+            langRef.current === "ja" ? "Flash へ保存しました。" : "Saved to Flash!",
+          );
+        }
       } catch (err) {
         if (isLockRelatedError(err)) {
           void refreshLockState();
@@ -642,20 +929,54 @@ export function useIqs9151Settings(demoMode: boolean, lang: Lang) {
           setError(formatLockedMessage(langRef.current));
           return;
         }
-        await callRpc(
-          Request.create({
-            discardSettings: {
-              scope: {
-                customSubsystemIndex: iqsSubIndex,
-                source: targetSource,
+        const knownSources = Object.keys(valuesBySourceRef.current).map(Number);
+        const sendDiscard = async (src: number) => {
+          await callRpc(
+            Request.create({
+              discardSettings: {
+                scope: {
+                  customSubsystemIndex: iqsSubIndex,
+                  source: src,
+                },
               },
-            },
-          }),
-        );
-        await loadSettings();
-        setStatusMessage(
-          langRef.current === "ja" ? "未保存の変更を破棄しました。" : "Discarded unsaved changes.",
-        );
+            }),
+          );
+          if (src !== SOURCE_CENTRAL) {
+            await sleep(PERIPHERAL_POST_MUTATION_SETTLE_MS);
+          }
+        };
+
+        await sendDiscard(targetSource);
+        let reloaded = await loadSettings({
+          expectedSources: knownSources,
+          preserveMissingSources: true,
+        });
+
+        // If a peripheral discard relay packet was dropped over BLE, retry once for still-dirty peripherals.
+        if (reloaded && targetSource !== SOURCE_CENTRAL) {
+          const targetedPeripherals =
+            targetSource === SOURCE_ALL
+              ? knownSources.filter((src) => src !== SOURCE_CENTRAL)
+              : [targetSource];
+          const stillDirty = targetedPeripherals.filter((src) =>
+            hasUnsavedInSources(reloaded!, [src]),
+          );
+          if (stillDirty.length > 0) {
+            for (const src of stillDirty) {
+              await sendDiscard(src);
+            }
+            reloaded = await loadSettings({
+              expectedSources: knownSources,
+              preserveMissingSources: true,
+            });
+          }
+        }
+
+        if (reloaded) {
+          setStatusMessage(
+            langRef.current === "ja" ? "未保存の変更を破棄しました。" : "Discarded unsaved changes.",
+          );
+        }
       } catch (err) {
         if (isLockRelatedError(err)) {
           void refreshLockState();
@@ -686,6 +1007,7 @@ export function useIqs9151Settings(demoMode: boolean, lang: Lang) {
           setError(formatLockedMessage(langRef.current));
           return;
         }
+        const knownSources = Object.keys(valuesBySourceRef.current).map(Number);
         await callRpc(
           Request.create({
             resetSettings: {
@@ -696,7 +1018,10 @@ export function useIqs9151Settings(demoMode: boolean, lang: Lang) {
             },
           }),
         );
-        await loadSettings();
+        if (targetSource !== SOURCE_CENTRAL) {
+          await sleep(PERIPHERAL_POST_MUTATION_SETTLE_MS);
+        }
+        await loadSettings({ expectedSources: knownSources, preserveMissingSources: true });
         setStatusMessage(
           langRef.current === "ja"
             ? "ファームウェア初期値に戻しました。"
@@ -723,36 +1048,405 @@ export function useIqs9151Settings(demoMode: boolean, lang: Lang) {
       }
       const parsed = JSON.parse(jsonText) as {
         subsystem?: string;
-        sides?: Record<string, Record<string, boolean | number>>;
+        sides?: Record<string, Record<string, unknown>>;
       };
-      if (!parsed.sides || typeof parsed.sides !== "object") {
-        throw new Error("Invalid IQS9151 settings JSON format.");
+      if (!parsed || typeof parsed !== "object" || !parsed.sides || typeof parsed.sides !== "object") {
+        throw new Error(
+          langRef.current === "ja"
+            ? "IQS9151 設定 JSON の形式が正しくありません。"
+            : "Invalid IQS9151 settings JSON format.",
+        );
       }
+      if (parsed.subsystem && parsed.subsystem !== IQS9151_SUBSYSTEM_ID) {
+        throw new Error(
+          langRef.current === "ja"
+            ? `対象外のサブシステム JSON です（${parsed.subsystem}）。`
+            : `Unsupported subsystem in JSON (${parsed.subsystem}).`,
+        );
+      }
+
+      await flushDebouncedWrites();
+      const currentValues = valuesBySourceRef.current;
+
+      interface ImportTask {
+        src: number;
+        key: string;
+        value: boolean | number;
+      }
+
+      const tasks: ImportTask[] = [];
+      let matchedAnySide = false;
+
+      for (const [srcStr, map] of Object.entries(parsed.sides)) {
+        const src = Number(srcStr);
+        if (!Number.isInteger(src) || !currentValues[src] || !map || typeof map !== "object") {
+          continue;
+        }
+        matchedAnySide = true;
+        for (const [key, rawVal] of Object.entries(map)) {
+          const schema = SCHEMA_BY_KEY[key];
+          if (!schema) continue;
+
+          let normalized: boolean | number;
+          if (schema.type === "bool") {
+            if (typeof rawVal !== "boolean") continue;
+            normalized = rawVal;
+          } else {
+            if (typeof rawVal !== "number" || !Number.isFinite(rawVal)) continue;
+            const rounded = Math.round(rawVal);
+            normalized = Math.min(schema.max ?? rounded, Math.max(schema.min ?? rounded, rounded));
+          }
+
+          const currentVal = currentValues[src]?.[key]?.value;
+          if (currentVal === normalized) {
+            continue;
+          }
+          tasks.push({ src, key, value: normalized });
+        }
+      }
+
+      if (!matchedAnySide) {
+        throw new Error(
+          langRef.current === "ja"
+            ? "接続中のノードに対応する設定が JSON 内に見つかりませんでした。"
+            : "No settings in the JSON matched the currently connected nodes.",
+        );
+      }
+
+      if (tasks.length === 0) {
+        setError(null);
+        setStatusMessage(
+          langRef.current === "ja"
+            ? "現在の設定と一致しているため、変更はありませんでした。"
+            : "Settings already match the imported JSON; no changes were needed.",
+        );
+        return;
+      }
+
+      tasks.sort((a, b) => a.src - b.src);
+
+      const confirmedKeys = new Set<string>();
+      const taskId = (task: ImportTask) => `${task.src}:${task.key}`;
+
+      const commitLocalEntry = (
+        src: number,
+        key: string,
+        value: boolean | number,
+        hasUnsavedValue: boolean,
+        defaultValue?: boolean | number,
+      ) => {
+        const schema = SCHEMA_BY_KEY[key];
+        if (!schema) return;
+        setValuesBySource((prev) => {
+          const prevEntry = prev[src]?.[key];
+          const nextEntry: SettingEntry = {
+            key,
+            source: src,
+            value,
+            hasUnsavedValue,
+            defaultValue: defaultValue ?? prevEntry?.defaultValue ?? schema.defaultValue,
+          };
+          const next: SourceValuesMap = {
+            ...prev,
+            [src]: {
+              ...(prev[src] ?? {}),
+              [key]: nextEntry,
+            },
+          };
+          valuesBySourceRef.current = next;
+          return next;
+        });
+      };
+
+      const fetchSingleKey = async (
+        src: number,
+        key: string,
+      ): Promise<boolean | number | undefined> => {
+        if (iqsSubIndex === undefined || customSettingsSubIndex === undefined) return undefined;
+        if (src === SOURCE_CENTRAL) {
+          const res = await callRpc(
+            Request.create({
+              getSetting: {
+                setting: {
+                  customSubsystemIndex: iqsSubIndex,
+                  key,
+                  source: SOURCE_CENTRAL,
+                },
+                requireMeta: false,
+                requireDefault: true,
+              },
+            }),
+          );
+          const s = res.getSetting?.setting;
+          if (!s) return undefined;
+          const parsedVal = extractSettingValue(s);
+          if (parsedVal === undefined) return undefined;
+          const defVal =
+            s.defaultValue?.boolValue ?? s.defaultValue?.int32Value ?? undefined;
+          commitLocalEntry(src, key, parsedVal, Boolean(s.hasUnsavedValue), defVal);
+          return parsedVal;
+        }
+
+        if (!onNotification) return undefined;
+        let resolvedVal: boolean | number | undefined;
+        let done = false;
+        let resolveWait = () => {};
+        const waitPromise = new Promise<void>((resolve) => {
+          resolveWait = resolve;
+        });
+
+        const unsubscribe = onNotification({
+          type: "custom",
+          subsystemIndex: customSettingsSubIndex,
+          callback: (customNotif) => {
+            if (done) return;
+            try {
+              const decoded = SettingsNotification.decode(customNotif.payload);
+              const item = decoded.setting;
+              if (
+                item &&
+                item.kind === SettingNotificationKind.SETTING_NOTIFICATION_KIND_LIST_ITEM &&
+                item.setting &&
+                item.setting.customSubsystemIndex === iqsSubIndex &&
+                (item.setting.source ?? 0) === src &&
+                item.setting.key === key
+              ) {
+                const parsedVal = extractSettingValue(item.setting);
+                if (parsedVal !== undefined) {
+                  resolvedVal = parsedVal;
+                  const defVal =
+                    item.setting.defaultValue?.boolValue ??
+                    item.setting.defaultValue?.int32Value ??
+                    undefined;
+                  commitLocalEntry(
+                    src,
+                    key,
+                    parsedVal,
+                    Boolean(item.setting.hasUnsavedValue),
+                    defVal,
+                  );
+                }
+                done = true;
+                resolveWait();
+              }
+            } catch {
+              // Ignore unrelated or malformed notifications
+            }
+          },
+        });
+
+        let timerId: ReturnType<typeof setTimeout> | undefined;
+        try {
+          await callRpc(
+            Request.create({
+              listSettings: {
+                scope: {
+                  customSubsystemIndex: iqsSubIndex,
+                  source: src,
+                  key,
+                },
+                requireMeta: false,
+                requireDefault: true,
+              },
+            }),
+          );
+          await Promise.race([
+            waitPromise,
+            new Promise<void>((resolve) => {
+              timerId = setTimeout(resolve, CHUNK_SINGLE_KEY_TIMEOUT_MS);
+            }),
+          ]);
+        } finally {
+          if (timerId) clearTimeout(timerId);
+          unsubscribe();
+        }
+        await sleep(CHUNK_PERIPHERAL_GAP_MS);
+        return resolvedVal;
+      };
+
+      const writeWithPeripheralAck = async (task: ImportTask, postAckMs: number) => {
+        if (demoMode) {
+          await writeSettingImmediate(task.key, task.value, task.src, {
+            rethrow: true,
+            skipReloadOnError: true,
+          });
+          confirmedKeys.add(taskId(task));
+          return;
+        }
+
+        if (
+          task.src === SOURCE_CENTRAL ||
+          !onNotification ||
+          customSettingsSubIndex === undefined ||
+          iqsSubIndex === undefined
+        ) {
+          await writeSettingImmediate(task.key, task.value, task.src, {
+            rethrow: true,
+            skipReloadOnError: true,
+          });
+          if (task.src === SOURCE_CENTRAL) {
+            commitLocalEntry(task.src, task.key, task.value, true);
+            confirmedKeys.add(taskId(task));
+            await sleep(CENTRAL_IMPORT_WRITE_GAP_MS);
+          } else {
+            await sleep(postAckMs);
+          }
+          return;
+        }
+
+        let acked = false;
+        let resolveAck = () => {};
+        const ackPromise = new Promise<void>((resolve) => {
+          resolveAck = resolve;
+        });
+
+        const unsubscribe = onNotification({
+          type: "custom",
+          subsystemIndex: customSettingsSubIndex,
+          callback: (customNotif) => {
+            if (acked) return;
+            try {
+              const decoded = SettingsNotification.decode(customNotif.payload);
+              const item = decoded.setting;
+              if (
+                item &&
+                item.kind === SettingNotificationKind.SETTING_NOTIFICATION_KIND_VALUE_UPDATED &&
+                item.setting &&
+                item.setting.customSubsystemIndex === iqsSubIndex &&
+                (item.setting.source ?? 0) === task.src &&
+                item.setting.key === task.key
+              ) {
+                const parsedVal = extractSettingValue(item.setting);
+                if (parsedVal !== undefined) {
+                  commitLocalEntry(
+                    task.src,
+                    task.key,
+                    parsedVal,
+                    Boolean(item.setting.hasUnsavedValue),
+                  );
+                  if (parsedVal === task.value) {
+                    confirmedKeys.add(taskId(task));
+                  }
+                }
+                acked = true;
+                resolveAck();
+              }
+            } catch {
+              // Ignore unrelated or malformed notifications
+            }
+          },
+        });
+
+        let timeoutId: ReturnType<typeof setTimeout> | undefined;
+        try {
+          await writeSettingImmediate(task.key, task.value, task.src, {
+            rethrow: true,
+            skipReloadOnError: true,
+          });
+          await Promise.race([
+            ackPromise,
+            new Promise<void>((resolve) => {
+              timeoutId = setTimeout(resolve, PERIPHERAL_WRITE_ACK_TIMEOUT_MS);
+            }),
+          ]);
+        } finally {
+          if (timeoutId) clearTimeout(timeoutId);
+          unsubscribe();
+        }
+        await sleep(acked ? postAckMs : Math.max(postAckMs, 180));
+      };
+
+      const applyBatch = async (batch: ImportTask[], postAckMs: number, isRetry: boolean) => {
+        for (let i = 0; i < batch.length; i++) {
+          const task = batch[i];
+          setStatusMessage(
+            langRef.current === "ja"
+              ? isRetry
+                ? `未反映の設定を再送信中... (${i + 1} / ${batch.length})`
+                : `JSON 設定を適用中... (${i + 1} / ${batch.length})`
+              : isRetry
+                ? `Retrying unconfirmed settings... (${i + 1} / ${batch.length})`
+                : `Importing settings... (${i + 1} / ${batch.length})`,
+          );
+          await writeWithPeripheralAck(task, postAckMs);
+        }
+      };
+
+      const verifyUnconfirmed = async (candidates: ImportTask[]): Promise<ImportTask[]> => {
+        const mismatched: ImportTask[] = [];
+        for (let i = 0; i < candidates.length; i++) {
+          const task = candidates[i];
+          if (confirmedKeys.has(taskId(task))) continue;
+          setStatusMessage(
+            langRef.current === "ja"
+              ? `反映状態を確認中... (${i + 1} / ${candidates.length})`
+              : `Verifying imported settings... (${i + 1} / ${candidates.length})`,
+          );
+          const actualVal = await fetchSingleKey(task.src, task.key);
+          if (actualVal === task.value) {
+            confirmedKeys.add(taskId(task));
+          } else {
+            mismatched.push(task);
+          }
+        }
+        return mismatched;
+      };
+
       setIsMutating(true);
       setError(null);
       setStatusMessage(null);
       try {
-        for (const [srcStr, map] of Object.entries(parsed.sides)) {
-          const src = Number(srcStr);
-          if (!Number.isInteger(src) || !valuesBySource[src]) continue;
-          for (const [key, val] of Object.entries(map)) {
-            if (!SCHEMA_BY_KEY[key]) continue;
-            await writeSettingImmediate(key, val, src, { rethrow: true });
+        await applyBatch(tasks, PERIPHERAL_WRITE_POST_ACK_MS, false);
+
+        if (!demoMode) {
+          let unconfirmed = tasks.filter((t) => !confirmedKeys.has(taskId(t)));
+          if (unconfirmed.length > 0) {
+            await sleep(PERIPHERAL_POST_WRITE_SETTLE_MS);
+            unconfirmed = await verifyUnconfirmed(unconfirmed);
+          }
+
+          if (unconfirmed.length > 0) {
+            await applyBatch(unconfirmed, PERIPHERAL_RETRY_POST_ACK_MS, true);
+            unconfirmed = tasks.filter((t) => !confirmedKeys.has(taskId(t)));
+            if (unconfirmed.length > 0) {
+              await sleep(PERIPHERAL_POST_WRITE_SETTLE_MS);
+              unconfirmed = await verifyUnconfirmed(unconfirmed);
+            }
+          }
+
+          if (unconfirmed.length > 0) {
+            setStatusMessage(null);
+            setError(
+              langRef.current === "ja"
+                ? `${unconfirmed.length} 項目の反映を確認できませんでした。Peripheral が接続されているか確認し、「再読込」または再度 JSON 読込をお試しください。`
+                : `Could not verify ${unconfirmed.length} setting(s) after import. Check that the peripheral is connected and try Reload or re-importing.`,
+            );
+            return;
           }
         }
-        if (!demoMode) {
-          await loadSettings();
-        }
+
         setStatusMessage(
           langRef.current === "ja"
-            ? "設定を RAM に読み込みました（保持するには「Flash へ保存」を押してください）。"
-            : "Imported settings into RAM (click Save to persist).",
+            ? `${tasks.length} 項目の設定を RAM に読み込みました（保持するには「Flash へ保存」を押してください）。`
+            : `Imported ${tasks.length} setting(s) into RAM (click Save to persist).`,
         );
+      } catch (err) {
+        setStatusMessage(null);
+        setError(formatRpcError(err, langRef.current));
+        throw new Error(formatRpcError(err, langRef.current));
       } finally {
         setIsMutating(false);
       }
     },
-    [valuesBySource, writeSettingImmediate, demoMode, loadSettings],
+    [
+      flushDebouncedWrites,
+      writeSettingImmediate,
+      demoMode,
+      callRpc,
+      onNotification,
+      customSettingsSubIndex,
+      iqsSubIndex,
+    ],
   );
 
   const exportJson = useCallback(() => {
