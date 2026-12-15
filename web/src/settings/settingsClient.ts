@@ -747,6 +747,84 @@ export class Iqs9151SettingsClient {
     }
   }
 
+  /**
+   * Writes a setting to RAM and, when the target includes one or more split
+   * peripherals, waits for peripheral VALUE_UPDATED ACK(s) plus a brief
+   * post-ACK pacing gap so rapid consecutive edits never overflow the BLE
+   * Split Relay queue.
+   */
+  async writeSettingMemoryPaced(
+    key: string,
+    value: boolean | number,
+    targetSource: number,
+    expectedPeripheralSources: number[],
+    checkLockOnZeroAffected: () => Promise<StudioLockState>,
+  ): Promise<void> {
+    const peripheralTargets = expectedPeripheralSources.filter(
+      (src) => src !== SOURCE_CENTRAL,
+    );
+    if (peripheralTargets.length === 0) {
+      await this.writeSettingMemory(key, value, targetSource, checkLockOnZeroAffected);
+      return;
+    }
+
+    const expectedSet = new Set<number>(peripheralTargets);
+    const ackedSources = new Set<number>();
+    let resolved = false;
+    let resolveAck = () => {};
+    const ackPromise = new Promise<void>((resolve) => {
+      resolveAck = resolve;
+    });
+
+    const unsubscribe = this.onNotification({
+      type: "custom",
+      subsystemIndex: this.customSettingsSubIndex,
+      callback: (customNotif) => {
+        if (resolved) return;
+        try {
+          const decoded = SettingsNotification.decode(customNotif.payload);
+          const item = decoded.setting;
+          if (
+            item &&
+            item.kind === SettingNotificationKind.SETTING_NOTIFICATION_KIND_VALUE_UPDATED &&
+            item.setting &&
+            item.setting.customSubsystemIndex === this.iqsSubIndex &&
+            item.setting.key === key
+          ) {
+            const src = item.setting.source ?? 0;
+            if (expectedSet.has(src)) {
+              ackedSources.add(src);
+              if (ackedSources.size >= expectedSet.size) {
+                resolved = true;
+                resolveAck();
+              }
+            }
+          }
+        } catch {
+          // Ignore unrelated or malformed notifications
+        }
+      },
+    });
+
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await this.writeSettingMemory(key, value, targetSource, checkLockOnZeroAffected);
+      await Promise.race([
+        ackPromise,
+        new Promise<void>((resolve) => {
+          timeoutId = setTimeout(resolve, this.profile.peripheralWriteAckTimeoutMs);
+        }),
+      ]);
+    } finally {
+      if (timeoutId) clearTimeout(timeoutId);
+      unsubscribe();
+    }
+
+    const allAcked = ackedSources.size >= expectedSet.size;
+    const postAckMs = this.profile.peripheralWritePostAckMs;
+    await sleep(allAcked ? postAckMs : Math.max(postAckMs, 160));
+  }
+
   async writeImportTaskWithAck(
     task: ImportTask,
     postAckMs: number,

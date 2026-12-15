@@ -49,7 +49,18 @@ export function useIqs9151Settings(demoMode: boolean, lang: Lang) {
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [pendingKeys, setPendingKeys] = useState<Record<string, boolean>>({});
 
-  const debounceTimers = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  interface PendingWriteJob {
+    key: string;
+    value: boolean | number;
+    targetSource: number;
+  }
+
+  const debounceTimers = useRef<
+    Map<string, PendingWriteJob & { timer: ReturnType<typeof setTimeout> }>
+  >(new Map());
+  const queuedWritesRef = useRef<Map<string, PendingWriteJob>>(new Map());
+  const writeDrainPromiseRef = useRef<Promise<void> | null>(null);
+  const writeEpochRef = useRef(0);
   const defaultCacheRef = useRef<DefaultValuesCache>({});
   const loadSeqRef = useRef(0);
   const lockSeqRef = useRef(0);
@@ -90,10 +101,19 @@ export function useIqs9151Settings(demoMode: boolean, lang: Lang) {
     });
   }, [demoMode, connection, onNotification, customSettingsSubIndex, iqsSubIndex]);
 
+  const cancelPendingWrites = useCallback(() => {
+    writeEpochRef.current += 1;
+    debounceTimers.current.forEach((entry) => clearTimeout(entry.timer));
+    debounceTimers.current.clear();
+    queuedWritesRef.current.clear();
+    setPendingKeys({});
+  }, []);
+
   useEffect(() => {
     if (demoMode) {
       loadSeqRef.current += 1;
       lockSeqRef.current += 1;
+      cancelPendingWrites();
       defaultCacheRef.current = {};
       setValuesBySource(buildDemoState());
       setLockState("unlocked");
@@ -104,6 +124,7 @@ export function useIqs9151Settings(demoMode: boolean, lang: Lang) {
     } else if (!connection) {
       loadSeqRef.current += 1;
       lockSeqRef.current += 1;
+      cancelPendingWrites();
       defaultCacheRef.current = {};
       setValuesBySource({});
       setLockState("unknown");
@@ -116,15 +137,16 @@ export function useIqs9151Settings(demoMode: boolean, lang: Lang) {
       // Clear cached defaults whenever a new connection instance is established.
       defaultCacheRef.current = {};
     }
-  }, [demoMode, connection]);
+  }, [demoMode, connection, cancelPendingWrites]);
 
   useEffect(() => {
-    const timers = debounceTimers.current;
     return () => {
       loadSeqRef.current += 1;
       lockSeqRef.current += 1;
-      timers.forEach((t) => clearTimeout(t));
-      timers.clear();
+      writeEpochRef.current += 1;
+      debounceTimers.current.forEach((entry) => clearTimeout(entry.timer));
+      debounceTimers.current.clear();
+      queuedWritesRef.current.clear();
     };
   }, []);
 
@@ -254,8 +276,7 @@ export function useIqs9151Settings(demoMode: boolean, lang: Lang) {
         setLockState(next);
 
         if (next === "locked") {
-          debounceTimers.current.forEach((t) => clearTimeout(t));
-          debounceTimers.current.clear();
+          cancelPendingWrites();
           setStatusMessage(null);
         } else if (next === "unlocked" && prev === "locked") {
           setError(null);
@@ -284,7 +305,7 @@ export function useIqs9151Settings(demoMode: boolean, lang: Lang) {
       cancelled = true;
       unsubscribe();
     };
-  }, [demoMode, connection, onNotification, refreshLockState]);
+  }, [demoMode, connection, onNotification, refreshLockState, cancelPendingWrites]);
 
   useEffect(() => {
     if (!demoMode && isSupported && client) {
@@ -346,7 +367,21 @@ export function useIqs9151Settings(demoMode: boolean, lang: Lang) {
       setPendingKeys((p) => ({ ...p, [timerId]: true }));
       setError(null);
       try {
-        await client.writeSettingMemory(key, value, targetSource, refreshLockState);
+        const expectedPeripherals =
+          targetSource === SOURCE_CENTRAL
+            ? []
+            : targetSource === SOURCE_ALL
+              ? Object.keys(valuesBySourceRef.current)
+                  .map(Number)
+                  .filter((src) => src !== SOURCE_CENTRAL)
+              : [targetSource];
+        await client.writeSettingMemoryPaced(
+          key,
+          value,
+          targetSource,
+          expectedPeripherals,
+          refreshLockState,
+        );
       } catch (err) {
         if (isLockRelatedError(err)) {
           void refreshLockState();
@@ -364,6 +399,9 @@ export function useIqs9151Settings(demoMode: boolean, lang: Lang) {
         if (options?.rethrow) throw err;
       } finally {
         setPendingKeys((p) => {
+          if (debounceTimers.current.has(timerId) || queuedWritesRef.current.has(timerId)) {
+            return p;
+          }
           const copy = { ...p };
           delete copy[timerId];
           return copy;
@@ -371,6 +409,40 @@ export function useIqs9151Settings(demoMode: boolean, lang: Lang) {
       }
     },
     [demoMode, client, loadSettings, refreshLockState],
+  );
+
+  const enqueueWrite = useCallback(
+    (key: string, value: boolean | number, targetSource: number) => {
+      const timerKey = `${targetSource}:${key}`;
+      queuedWritesRef.current.set(timerKey, { key, value, targetSource });
+      setPendingKeys((p) => (p[timerKey] ? p : { ...p, [timerKey]: true }));
+
+      if (writeDrainPromiseRef.current) {
+        return;
+      }
+
+      const epoch = writeEpochRef.current;
+      let drain: Promise<void> | null = null;
+      drain = (async () => {
+        try {
+          while (writeEpochRef.current === epoch && queuedWritesRef.current.size > 0) {
+            const first = queuedWritesRef.current.entries().next().value as
+              | [string, PendingWriteJob]
+              | undefined;
+            if (!first) break;
+            const [jobKey, job] = first;
+            queuedWritesRef.current.delete(jobKey);
+            await writeSettingImmediate(job.key, job.value, job.targetSource);
+          }
+        } finally {
+          if (writeDrainPromiseRef.current === drain) {
+            writeDrainPromiseRef.current = null;
+          }
+        }
+      })();
+      writeDrainPromiseRef.current = drain;
+    },
+    [writeSettingImmediate],
   );
 
   const updateSetting = useCallback(
@@ -407,27 +479,42 @@ export function useIqs9151Settings(demoMode: boolean, lang: Lang) {
 
       const timerKey = `${targetSource}:${key}`;
       const existing = debounceTimers.current.get(timerKey);
-      if (existing) clearTimeout(existing);
+      if (existing) clearTimeout(existing.timer);
 
-      if (immediate || demoMode) {
+      if (demoMode) {
         void writeSettingImmediate(key, value, targetSource);
         return;
       }
 
-      const t = setTimeout(() => {
+      if (immediate) {
         debounceTimers.current.delete(timerKey);
-        void writeSettingImmediate(key, value, targetSource);
+        enqueueWrite(key, value, targetSource);
+        return;
+      }
+
+      setPendingKeys((p) => (p[timerKey] ? p : { ...p, [timerKey]: true }));
+      const timer = setTimeout(() => {
+        debounceTimers.current.delete(timerKey);
+        enqueueWrite(key, value, targetSource);
       }, WRITE_DEBOUNCE_MS);
-      debounceTimers.current.set(timerKey, t);
+      debounceTimers.current.set(timerKey, { timer, key, value, targetSource });
     },
-    [demoMode, writeSettingImmediate],
+    [demoMode, writeSettingImmediate, enqueueWrite],
   );
 
   const flushDebouncedWrites = useCallback(async () => {
     if (debounceTimers.current.size > 0) {
-      await sleep(WRITE_DEBOUNCE_MS + 50);
+      const entries = Array.from(debounceTimers.current.values());
+      debounceTimers.current.clear();
+      for (const entry of entries) {
+        clearTimeout(entry.timer);
+        enqueueWrite(entry.key, entry.value, entry.targetSource);
+      }
     }
-  }, []);
+    while (writeDrainPromiseRef.current) {
+      await writeDrainPromiseRef.current;
+    }
+  }, [enqueueWrite]);
 
   const runBulkMutation = useCallback(
     async (
@@ -439,8 +526,11 @@ export function useIqs9151Settings(demoMode: boolean, lang: Lang) {
       if (kind === "save") {
         await flushDebouncedWrites();
       } else {
-        debounceTimers.current.forEach((t) => clearTimeout(t));
-        debounceTimers.current.clear();
+        cancelPendingWrites();
+        // Wait briefly if a single RPC was already mid-flight before starting bulk mutation
+        if (writeDrainPromiseRef.current) {
+          await writeDrainPromiseRef.current;
+        }
       }
 
       setIsMutating(true);
@@ -494,7 +584,7 @@ export function useIqs9151Settings(demoMode: boolean, lang: Lang) {
         setIsMutating(false);
       }
     },
-    [demoMode, client, flushDebouncedWrites, refreshLockState],
+    [demoMode, client, flushDebouncedWrites, cancelPendingWrites, refreshLockState],
   );
 
   const saveAll = useCallback(
