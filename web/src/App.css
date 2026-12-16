@@ -114,11 +114,28 @@ body {
   font-size: 0.88rem;
 }
 
+.connect-layout {
+  max-width: 720px;
+  margin: 24px auto 0;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
 .connect-card {
-  max-width: 680px;
-  margin: 40px auto;
   text-align: center;
-  padding: 32px 24px;
+  padding: 32px 28px 26px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.14);
+}
+
+.connect-card h2 {
+  font-size: 1.25rem;
+  margin-bottom: 8px;
+}
+
+.connect-lead {
+  max-width: 540px;
+  margin: 0 auto;
 }
 
 .connect-buttons {
@@ -126,12 +143,86 @@ body {
   flex-wrap: wrap;
   justify-content: center;
   gap: 12px;
-  margin: 24px 0 20px;
+  margin: 24px 0 14px;
+}
+
+.connect-buttons .btn-lg {
+  min-width: 210px;
+}
+
+.connect-sub-action {
+  display: flex;
+  justify-content: center;
+}
+
+.btn-link {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 500;
+  padding: 4px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  transition: color 0.15s;
+}
+
+.btn-link:hover:not(:disabled) {
+  color: var(--text);
+}
+
+.btn-link:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.compat-banner {
+  margin-top: 16px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  text-align: left;
+  font-size: 0.84rem;
+}
+
+.compat-banner-warn {
+  background: color-mix(in srgb, var(--warn) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--warn) 50%, transparent);
+}
+
+.compat-banner-info {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+}
+
+.compat-banner-title {
+  font-weight: 700;
+  color: var(--text);
+  margin-bottom: 4px;
+}
+
+.compat-banner-warn .compat-banner-title {
+  color: var(--warn-text);
+}
+
+.compat-banner-info .compat-banner-title {
+  color: var(--accent);
+}
+
+.compat-banner-body {
+  margin: 0;
+  color: var(--text);
+  opacity: 0.92;
 }
 
 .connect-error {
   margin-top: 16px;
   text-align: left;
+}
+
+.connect-error-main {
+  font-weight: 600;
 }
 
 .alert-hint {
@@ -141,26 +232,163 @@ body {
   opacity: 0.9;
 }
 
-.connect-tip {
-  background: var(--surface-alt);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 12px 14px;
-  font-size: 0.84rem;
+.alert-detail {
+  margin-top: 6px;
+  font-size: 0.74rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   color: var(--muted);
+  word-break: break-word;
+}
+
+.connect-error-actions {
+  margin-top: 10px;
+}
+
+.connect-aux {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 0 4px;
+}
+
+.connect-notes {
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--surface) 60%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
   text-align: left;
 }
 
-.connect-tip-title {
-  margin-bottom: 6px;
+.connect-notes-heading {
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+  margin-bottom: 8px;
 }
 
-.connect-tip-list {
+.connect-notes-list {
   margin: 0;
   padding-left: 18px;
   display: flex;
   flex-direction: column;
   gap: 6px;
+  font-size: 0.83rem;
+  color: var(--muted);
+}
+
+.connect-notes-list strong,
+.gen2-note strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.connect-notes-list code,
+.gen2-note code,
+.troubleshoot-list code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.77rem;
+  background: color-mix(in srgb, var(--border) 45%, transparent);
+  color: var(--text);
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+
+.gen2-note {
+  margin: 10px 0 0;
+  padding-top: 10px;
+  border-top: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.connect-aux kbd {
+  display: inline-block;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.74rem;
+  font-weight: 600;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text);
+}
+
+.connect-troubleshoot {
+  background: color-mix(in srgb, var(--surface) 60%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
+  border-radius: 10px;
+  padding: 10px 16px;
+  text-align: left;
+}
+
+.connect-troubleshoot summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 0.84rem;
+  color: var(--muted);
+  transition: color 0.15s;
+}
+
+.connect-troubleshoot summary:hover,
+.connect-troubleshoot[open] summary {
+  color: var(--text);
+}
+
+.troubleshoot-list {
+  margin: 12px 0 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.troubleshoot-list dt {
+  font-weight: 600;
+  font-size: 0.83rem;
+  color: var(--text);
+  margin-bottom: 2px;
+}
+
+.troubleshoot-list dd {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--muted);
+  line-height: 1.55;
+}
+
+.troubleshoot-list dd strong {
+  color: var(--text);
+}
+
+.connect-doc-links {
+  padding-top: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 0.8rem;
+}
+
+.connect-doc-label {
+  color: var(--muted);
+}
+
+.doc-link {
+  color: var(--muted);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  font-weight: 500;
+  transition: color 0.15s;
+}
+
+.doc-link:hover {
+  color: var(--accent);
+}
+
+.doc-link-sep {
+  color: var(--muted);
+  opacity: 0.6;
 }
 
 .btn {
@@ -922,6 +1150,20 @@ body {
 }
 
 @media (max-width: 680px) {
+  .connect-layout {
+    margin-top: 12px;
+    gap: 16px;
+  }
+
+  .connect-card {
+    padding: 24px 16px 20px;
+  }
+
+  .connect-buttons .btn-lg {
+    min-width: 0;
+    width: 100%;
+  }
+
   .setting-row {
     flex-direction: column;
     align-items: stretch;

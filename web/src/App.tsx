@@ -16,6 +16,7 @@ import {
   useIqs9151Settings,
 } from "./useIqs9151Settings";
 import { TestPad } from "./components/TestPad";
+import { ConnectLanding } from "./components/ConnectLanding";
 import "./App.css";
 
 type ActiveTab = "pointer" | "inertia" | "gestures" | "testpad";
@@ -635,8 +636,8 @@ function StudioWorkspace({ demoMode, lang, deviceName, onDisconnect }: StudioWor
             </div>
             <p className="lock-banner-text">
               {lang === "ja"
-                ? "現在の設定値を確認できますが、変更・保存するにはキーボードの Studio Unlock キー（&studio_unlock）を押してください。解除されると自動的に編集可能になります。"
-                : "You can inspect current values, but editing and saving are disabled while locked. Press your keyboard's Studio Unlock key (&studio_unlock) to unlock automatically."}
+                ? "現在の設定値を確認できますが、変更・保存するにはキーボードの Studio Unlock キー（&studio_unlock / LaLaPadGen2 既定: MO 1 + MO 2 + N）を 1 回押して離してください。解除されると自動的に編集可能になります。"
+                : "You can inspect current values, but editing and saving are disabled while locked. Press and release your keyboard's Studio Unlock key (&studio_unlock; LaLaPadGen2 default: MO 1 + MO 2 + N) once to unlock automatically."}
             </p>
             {unsavedAnyNode && (
               <p className="lock-banner-sub">
@@ -954,7 +955,7 @@ export function App() {
   const [demoMode, setDemoMode] = useState(false);
   const connectionCtx = useTrackpadConnection();
   const { state, isConnected, connect, cancelConnect, disconnect } = connectionCtx;
-  const { isLoading, connectingMethod, isDisconnecting, error, deviceInfo } = state;
+  const { isLoading, connectingMethod, isDisconnecting, error, errorInfo, deviceInfo } = state;
 
   // Optional auto-connect when launched with a local WebSocket bridge (`?wsBridge=...&autoConnect=serial|gatt`).
   const autoConnectRanRef = useRef(false);
@@ -1012,123 +1013,23 @@ export function App() {
     );
   }
 
-  const busy = isLoading || isDisconnecting;
-
   return (
     <TrackpadConnectionContext.Provider value={connectionCtx}>
       {!isConnected ? (
         <div className="app-shell">
           <AppHeader lang={lang} isLiveConnected={false} onToggleLang={toggleLang} />
           <main className="app-main">
-            <section className="connect-card card">
-              <h2>
-                {lang === "ja" ? "キーボードへ接続" : "Connect Your Keyboard"}
-              </h2>
-              <p className="muted">
-                {lang === "ja"
-                  ? "USB または Bluetooth（BLE）でキーボードへ接続し、トラックパッドの感度・回転・慣性・ジェスチャーをリアルタイムに調整できます（スプリット構成では複数ノードの個別／連動設定に対応）。"
-                  : "Connect via USB or Bluetooth (BLE) to tune trackpad sensitivity, rotation, inertia, and multi-finger gestures in real time (supports individual and synced configuration across split nodes)."}
-              </p>
-
-              {error && (
-                <div className="alert alert-error connect-error">
-                  <div>{error}</div>
-                  <div className="alert-hint">
-                    {lang === "ja"
-                      ? "※ DYA Studio などの他タブ・アプリがキーボードに接続中の場合、ポート競合により接続できません。先に切断またはタブを閉じてから再試行してください。"
-                      : "* If DYA Studio or another tab/app is connected to the keyboard, a port conflict will prevent connection. Disconnect or close it first, then retry."}
-                  </div>
-                  {error.includes("getPrimaryService") && (
-                    <div style={{ marginTop: "8px" }}>
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        onClick={() => window.location.reload()}
-                      >
-                        {lang === "ja"
-                          ? "ページを再読込して BLE をリセット"
-                          : "Reload Page to Reset BLE"}
-                      </button>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              <div className="connect-buttons">
-                <button
-                  type="button"
-                  className="btn btn-primary btn-lg"
-                  data-testid="btn-connect-serial"
-                  disabled={busy}
-                  onClick={() => void connect("serial")}
-                >
-                  {isDisconnecting
-                    ? lang === "ja"
-                      ? "切断中..."
-                      : "Disconnecting..."
-                    : isLoading && connectingMethod === "serial"
-                      ? lang === "ja"
-                        ? "USB 接続中..."
-                        : "Connecting via USB..."
-                      : lang === "ja"
-                        ? "USB (Serial) で接続"
-                        : "Connect via USB"}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-lg"
-                  data-testid="btn-connect-gatt"
-                  disabled={busy}
-                  onClick={() => void connect("gatt")}
-                >
-                  {isLoading && connectingMethod === "gatt"
-                    ? lang === "ja"
-                      ? "BLE 接続中..."
-                      : "Connecting via BLE..."
-                    : lang === "ja"
-                      ? "Bluetooth (BLE) で接続"
-                      : "Connect via Bluetooth"}
-                </button>
-                {isLoading ? (
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-lg"
-                    data-testid="btn-cancel-connect"
-                    onClick={cancelConnect}
-                  >
-                    {lang === "ja" ? "キャンセル" : "Cancel"}
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-lg"
-                    data-testid="btn-demo-mode"
-                    disabled={busy}
-                    onClick={() => setDemoMode(true)}
-                  >
-                    {lang === "ja" ? "デモモードで試す" : "Try Demo Mode"}
-                  </button>
-                )}
-              </div>
-
-              <div className="connect-tip">
-                <div className="connect-tip-title">
-                  <strong>{lang === "ja" ? "ヒント:" : "Tips:"}</strong>
-                </div>
-                <ul className="connect-tip-list">
-                  <li>
-                    {lang === "ja"
-                      ? "BLE 経由で接続する場合は接続前に、USB 経由で接続する場合は設定を変更する前に、キーボードの Studio Unlock キー（&studio_unlock）を押してください。Chrome / Edge 推奨。"
-                      : "Press your keyboard's Studio Unlock key (&studio_unlock) before connecting via BLE, or before editing settings over USB. Chrome or Edge is recommended."}
-                  </li>
-                  <li>
-                    {lang === "ja"
-                      ? "DYA Studio（および ZMK Studio・シリアルモニタ等の他ツール）とはポートが競合するため同時使用できません。接続前に DYA Studio 側で切断するか、タブを閉じてから接続してください。"
-                      : "This tool cannot be used simultaneously with DYA Studio (or other tools such as ZMK Studio or serial monitors) due to port conflicts. Disconnect in DYA Studio or close its tab before connecting."}
-                  </li>
-                </ul>
-              </div>
-            </section>
+            <ConnectLanding
+              lang={lang}
+              isLoading={isLoading}
+              connectingMethod={connectingMethod}
+              isDisconnecting={isDisconnecting}
+              error={error}
+              errorInfo={errorInfo}
+              onConnect={(method) => void connect(method)}
+              onCancelConnect={cancelConnect}
+              onEnterDemo={() => setDemoMode(true)}
+            />
           </main>
         </div>
       ) : (

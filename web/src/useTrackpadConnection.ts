@@ -29,6 +29,10 @@ import {
   type ManagedRpcTransport,
   type TransportKind,
 } from "./studioTransport";
+import {
+  classifyConnectionError,
+  type ConnectionErrorInfo,
+} from "./connectionSupport";
 
 const HANDSHAKE_TIMEOUT_MS = 8000;
 
@@ -49,6 +53,7 @@ export interface TrackpadConnectionState {
   connectingMethod: TransportKind | null;
   isDisconnecting: boolean;
   error: string | null;
+  errorInfo: ConnectionErrorInfo | null;
 }
 
 export interface TrackpadConnectionContextValue {
@@ -73,6 +78,7 @@ export function useTrackpadConnection(): TrackpadConnectionContextValue {
     connectingMethod: null,
     isDisconnecting: false,
     error: null,
+    errorInfo: null,
   });
 
   const activeConnectionRef = useRef<ManagedRpcConnection | null>(null);
@@ -124,6 +130,7 @@ export function useTrackpadConnection(): TrackpadConnectionContextValue {
         connectingMethod: null,
         isDisconnecting: false,
         error: null,
+        errorInfo: null,
       });
       return null;
     }
@@ -136,6 +143,7 @@ export function useTrackpadConnection(): TrackpadConnectionContextValue {
       connectingMethod: null,
       isDisconnecting: true,
       error: null,
+      errorInfo: null,
     });
 
     const teardown = (async (): Promise<TransportKind | null> => {
@@ -255,6 +263,7 @@ export function useTrackpadConnection(): TrackpadConnectionContextValue {
         connectingMethod: method,
         isDisconnecting: false,
         error: null,
+        errorInfo: null,
       }));
 
       let transport: ManagedRpcTransport | null = null;
@@ -330,6 +339,7 @@ export function useTrackpadConnection(): TrackpadConnectionContextValue {
           connectingMethod: null,
           isDisconnecting: false,
           error: null,
+          errorInfo: null,
         });
         console.info(
           `[TrackpadStudio] Connected to ${deviceInfo.name || managedConn.label}`,
@@ -359,6 +369,7 @@ export function useTrackpadConnection(): TrackpadConnectionContextValue {
             isLoading: false,
             connectingMethod: null,
             error: null,
+            errorInfo: null,
           }));
           return;
         }
@@ -375,12 +386,14 @@ export function useTrackpadConnection(): TrackpadConnectionContextValue {
         } else {
           errorMessage = String(err);
         }
+        const errorInfo = classifyConnectionError(err, method, handshakeTimedOut);
 
         setState((prev) => ({
           ...prev,
           isLoading: false,
           connectingMethod: null,
           error: errorMessage,
+          errorInfo,
         }));
       }
     },

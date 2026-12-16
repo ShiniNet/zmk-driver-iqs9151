@@ -445,4 +445,55 @@ test.describe("IQS9151 Trackpad Studio - Virtual Keyboard Edge Cases", () => {
       await kb.stop();
     }
   });
+
+  test("10. Landing guidance, browser compatibility banner & localized BLE error handling", async ({
+    page,
+  }) => {
+    // 10a. Unsupported browser (no Web Serial / no Web Bluetooth) shows compat banner and disables connect buttons
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "serial", { value: undefined, configurable: true });
+      Object.defineProperty(navigator, "bluetooth", { value: undefined, configurable: true });
+    });
+    await page.goto("/");
+
+    await expect(page.getByTestId("browser-compat-banner")).toBeVisible();
+    await expect(page.getByTestId("browser-compat-banner")).toContainText("非対応");
+    await expect(page.getByTestId("btn-connect-serial")).toBeDisabled();
+    await expect(page.getByTestId("btn-connect-gatt")).toBeDisabled();
+    await expect(page.getByTestId("btn-demo-mode")).toBeEnabled();
+
+    // Check LaLaPadGen2 footnote, troubleshooting accordion, and doc links
+    await expect(page.getByTestId("gen2-note")).toContainText("MO 1");
+    await expect(page.getByTestId("connect-doc-links")).toContainText("LaLaPadGen2");
+    await expect(page.getByTestId("connect-troubleshoot")).not.toHaveAttribute("open", "");
+
+    // Language toggle switches landing copy & compat banner to English
+    await page.locator(".header-controls button").click();
+    await expect(page.getByTestId("browser-compat-banner")).toContainText("not supported");
+    await expect(page.getByTestId("connect-doc-links")).toContainText("How-to-Use Guide");
+
+    // 10b. Localized BLE error shows BLE reload button and auto-opens troubleshooting
+    await page.addInitScript(() => {
+      (window as unknown as { __TRACKPAD_STUDIO_TEST_TRANSPORT__?: unknown })
+        .__TRACKPAD_STUDIO_TEST_TRANSPORT__ = async () => {
+        throw new DOMException("GATT Server is disconnected.", "NetworkError");
+      };
+    });
+    await page.goto("/");
+    // Switch back to Japanese if sessionStorage retained EN
+    const langBtn = page.locator(".header-controls button");
+    if ((await langBtn.textContent())?.trim() === "日本語") {
+      await langBtn.click();
+    }
+    await page.getByTestId("btn-connect-gatt").click();
+
+    await expect(page.getByTestId("connect-error")).toBeVisible();
+    await expect(page.getByTestId("connect-error")).toContainText("Bluetooth 接続に失敗しました");
+    await expect(page.getByTestId("btn-ble-reload")).toBeVisible();
+    await expect(page.getByTestId("connect-troubleshoot")).toHaveAttribute("open", "");
+
+    // Switching language updates error message live
+    await langBtn.click();
+    await expect(page.getByTestId("connect-error")).toContainText("Bluetooth connection failed");
+  });
 });
