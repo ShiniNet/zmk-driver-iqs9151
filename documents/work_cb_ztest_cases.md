@@ -91,8 +91,12 @@
 |52|`test_two_finger_tapdrag_lock_auto_releases_on_inactivity_timeout`|2F ロック発動後、無操作タイムアウトで BTN1 自動解放|
 |53|`test_three_finger_tapdrag_lock_engages_across_three_to_one_unlocks_and_times_out`|3F TapDrag ロックが `3->1` 通算時間で発動・タップ解除・無操作タイムアウト解除|
 |54|`test_two_and_three_finger_short_tapdrag_below_lock_threshold_releases`|2F/3F TapDrag でロック閾値未満の短ドラッグは即 BTN1/BTN2 解放|
-|55|`test_touch_tracks_first_and_last_finger`|最初の接触と最後の指の離脱で `BTN_TOUCH` の押下/解放、`SHOW_RESET` 時の解放と再接触、無効時は出力なし|
-|56|`test_event_mode_preserves_settings_and_enables_touch_if_requested`|既存の設定を保ち、タッチ出力が有効なときだけ `TP_TOUCH_EVENT_EN` をセット|
+|55|`test_cursor_accel_disabled_is_linear`|1F カーソル加速度 OFF 時は低速・高速とも 1:1 の線形出力|
+|56|`test_cursor_accel_curve_slow_mid_fast`|1F カーソル加速度 ON 時の低速・中速・高速の倍率カーブ適用|
+|57|`test_cursor_accel_preserves_subpixel_remainder`|1F カーソル加速度の端数（サブピクセル）累積による微小移動の保持|
+|58|`test_cursor_accel_seeds_inertia_with_accelerated_delta`|1F カーソル加速度適用後の移動量でカーソル慣性が滑らかに開始|
+|59|`test_touch_tracks_first_and_last_finger`|最初の接触と最後の指の離脱で `BTN_TOUCH` の押下/解放、`SHOW_RESET` 時の解放と再接触、無効時は出力なし|
+|60|`test_event_mode_preserves_settings_and_enables_touch_if_requested`|既存の設定を保ち、タッチ出力が有効なときだけ `TP_TOUCH_EVENT_EN` をセット|
 
 ## 補足
 

@@ -290,6 +290,9 @@
   - 3F: `INPUT_BTN_3/4/5/6` click
 - Pinch:
   - `INPUT_BTN_7` press/release + `REL_WHEEL`
+- Touch（任意オプション）:
+  - `CONFIG_INPUT_IQS9151_REPORT_TOUCH=y`（既定 `n`）時: 最初の指が触れたときに `INPUT_BTN_TOUCH` press、最後の指が離れたとき（および `SHOW_RESET` 時）に release を送出
+  - 注意: ZMK v0.4 の標準 input listener は `INPUT_BTN_TOUCH` を左クリックとして扱うため、利用時は Input Processor で消費または別コードへ変換すること
 - Relative:
   - 1Fで `REL_X/Y`
   - 2F/3F TapDrag中でも `finger_count==1` なら `REL_X/Y` を送出（holdは維持）
@@ -343,3 +346,4 @@
   - 2回目タッチ開始から全指離しまでの通算時間（2F/3F の `2->1` / `3->2` / `3->1` ドラッグ時間を含む）が `*_drag_lock_ms`（既定 `1000ms`）以上で `INPUT_BTN_0/1/2` をロック保持
   - ロック中も 1F カーソル慣性・2F スクロール等を利用可能とし、1〜3F タップ（クリック抑止）または無操作タイムアウト（`*_drag_lock_timeout_ms`）で解除
 - 2026-12-13: セクション 3 の既定値記載を現行 `drivers/input/Kconfig` と同期
+- 2026-12-19: `CONFIG_INPUT_IQS9151_REPORT_TOUCH=y` 時の `INPUT_BTN_TOUCH` 出力仕様をセクション 6 に追記
