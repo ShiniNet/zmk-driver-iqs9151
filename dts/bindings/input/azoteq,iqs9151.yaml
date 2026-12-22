@@ -1,5 +1,5 @@
 description: |
-  Azoteq IQS9151 driver placeholder.
+  Azoteq IQS9151 capacitive trackpad driver.
 
 compatible: "azoteq,iqs9151"
 
@@ -10,3 +10,32 @@ properties:
     type: phandle-array
     required: true
     description: Interrupt GPIO for IQS9151 driver.
+
+  total-rxs:
+    type: int
+    description: >
+      Number of Rx channels on the trackpad sensor (register 0x11E3).
+      When omitted, the built-in default from iqs9151_init.h is used.
+
+  total-txs:
+    type: int
+    description: >
+      Number of Tx channels on the trackpad sensor (register 0x11E4).
+      When omitted, the built-in default from iqs9151_init.h is used.
+
+  rx-tx-map:
+    type: uint8-array
+    description: >
+      Rx/Tx electrode mapping array written to registers 0x1218..0x1245
+      (first total-rxs bytes for Rx, followed by total-txs bytes for Tx;
+      remaining bytes up to 46 are zero-padded). Also updates ALP Rx/Tx
+      enable masks (0x11C2..0x11CB) to match the configured electrodes.
+      When omitted, the built-in default from iqs9151_init.h is used.
+
+  channel-disable:
+    type: uint8-array
+    description: >
+      Optional channel disable bitmask written to registers 0x1246..0x129D
+      (up to 88 bytes; remaining bytes are zero-padded).
+      If omitted and rx-tx-map is specified, all channels are enabled (zeros).
+      If both are omitted, the built-in default from iqs9151_init.h is used.

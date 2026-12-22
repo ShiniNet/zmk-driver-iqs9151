@@ -219,6 +219,12 @@ void iqs9151_reset_runtime_config(void) {
 struct iqs9151_config {
     struct i2c_dt_spec i2c;
     struct gpio_dt_spec irq_gpio;
+    uint8_t total_rxs;
+    uint8_t total_txs;
+    const uint8_t *rxtx_map;
+    size_t rxtx_map_len;
+    const uint8_t *channel_disable;
+    size_t channel_disable_len;
 };
 struct iqs9151_frame {
     int16_t rel_x;
@@ -3139,17 +3145,101 @@ static int iqs9151_configure(const struct device *dev) {
     if (ret) {
         return ret;
     }
-    ret = iqs9151_write_chunks(dev, cfg, IQS9151_ADDR_RX_TX_MAPPING,
-                                    iqs9151_rxtx_map,
-                                    ARRAY_SIZE(iqs9151_rxtx_map));
-    if (ret) {
-        return ret;
+
+    if (cfg->total_rxs > 0U) {
+        ret = iqs9151_write_chunks(dev, cfg, IQS9151_ADDR_TOTAL_RXS, &cfg->total_rxs, 1U);
+        if (ret) {
+            return ret;
+        }
     }
-    ret = iqs9151_write_chunks(dev, cfg, IQS9151_ADDR_CHANNEL_DISABLE,
-                                    iqs9151_channel_disable,
-                                    ARRAY_SIZE(iqs9151_channel_disable));
-    if (ret) {
-        return ret;
+    if (cfg->total_txs > 0U) {
+        ret = iqs9151_write_chunks(dev, cfg, IQS9151_ADDR_TOTAL_TXS, &cfg->total_txs, 1U);
+        if (ret) {
+            return ret;
+        }
+    }
+
+    if (cfg->rxtx_map != NULL) {
+        uint8_t map_buf[ARRAY_SIZE(iqs9151_rxtx_map)] = {0};
+        size_t copy_len = MIN(cfg->rxtx_map_len, sizeof(map_buf));
+
+        memcpy(map_buf, cfg->rxtx_map, copy_len);
+        ret = iqs9151_write_chunks(dev, cfg, IQS9151_ADDR_RX_TX_MAPPING,
+                                   map_buf, sizeof(map_buf));
+        if (ret) {
+            return ret;
+        }
+
+        /* Keep ALP Rx/Tx enable masks consistent with custom electrode mapping. */
+        uint8_t rx_count = (cfg->total_rxs > 0U) ? cfg->total_rxs : TRACKPAD_SETTINGS_0_1;
+        uint8_t tx_count = (cfg->total_txs > 0U) ? cfg->total_txs : TRACKPAD_SETTINGS_1_0;
+        if ((size_t)rx_count + (size_t)tx_count <= copy_len) {
+            uint32_t alp_rx_mask = 0U;
+            uint8_t alp_setup[4] = {0, 0, 0, (uint8_t)(ALP_SETUP_3 & 0xF0U)};
+            uint8_t alp_tx_enable[6] = {0};
+
+            for (uint8_t i = 0U; i < rx_count; i++) {
+                uint8_t ch = map_buf[i];
+                if (ch < 24U) {
+                    alp_rx_mask |= BIT(ch);
+                }
+            }
+            alp_setup[0] = (uint8_t)(alp_rx_mask & 0xFFU);
+            alp_setup[1] = (uint8_t)((alp_rx_mask >> 8) & 0xFFU);
+            alp_setup[2] = (uint8_t)((alp_rx_mask >> 16) & 0xFFU);
+
+            for (uint8_t i = 0U; i < tx_count; i++) {
+                uint8_t ch = map_buf[rx_count + i];
+                if (ch < 44U || ch == 45U) {
+                    alp_tx_enable[ch / 8U] |= (uint8_t)BIT(ch % 8U);
+                }
+            }
+
+            ret = iqs9151_write_chunks(dev, cfg, IQS9151_ADDR_ALP_SETUP,
+                                       alp_setup, sizeof(alp_setup));
+            if (ret) {
+                return ret;
+            }
+            ret = iqs9151_write_chunks(dev, cfg, IQS9151_ADDR_ALP_TX_ENABLE,
+                                       alp_tx_enable, sizeof(alp_tx_enable));
+            if (ret) {
+                return ret;
+            }
+        }
+    } else {
+        ret = iqs9151_write_chunks(dev, cfg, IQS9151_ADDR_RX_TX_MAPPING,
+                                   iqs9151_rxtx_map,
+                                   ARRAY_SIZE(iqs9151_rxtx_map));
+        if (ret) {
+            return ret;
+        }
+    }
+
+    if (cfg->channel_disable != NULL) {
+        uint8_t dis_buf[ARRAY_SIZE(iqs9151_channel_disable)] = {0};
+        size_t copy_len = MIN(cfg->channel_disable_len, sizeof(dis_buf));
+
+        memcpy(dis_buf, cfg->channel_disable, copy_len);
+        ret = iqs9151_write_chunks(dev, cfg, IQS9151_ADDR_CHANNEL_DISABLE,
+                                   dis_buf, sizeof(dis_buf));
+        if (ret) {
+            return ret;
+        }
+    } else if (cfg->rxtx_map != NULL) {
+        uint8_t dis_buf[ARRAY_SIZE(iqs9151_channel_disable)] = {0};
+
+        ret = iqs9151_write_chunks(dev, cfg, IQS9151_ADDR_CHANNEL_DISABLE,
+                                   dis_buf, sizeof(dis_buf));
+        if (ret) {
+            return ret;
+        }
+    } else {
+        ret = iqs9151_write_chunks(dev, cfg, IQS9151_ADDR_CHANNEL_DISABLE,
+                                   iqs9151_channel_disable,
+                                   ARRAY_SIZE(iqs9151_channel_disable));
+        if (ret) {
+            return ret;
+        }
     }
     ret = iqs9151_write_chunks(dev, cfg, IQS9151_ADDR_SNAP_ENABLE,
                                     iqs9151_snap_enable,
@@ -3504,15 +3594,46 @@ void iqs9151_test_force_pinch_session(void *ctx, bool active) {
 }
 #endif
 
-#define IQS9151_INIT(inst)                                                \
-    static const struct iqs9151_config iqs9151_config_##inst = {    \
-        .i2c = I2C_DT_SPEC_INST_GET(inst),                                      \
-        .irq_gpio = GPIO_DT_SPEC_INST_GET(inst, irq_gpios),                     \
-  };                                                                          \
-  static struct iqs9151_data iqs9151_data_##inst;                 \
-  DEVICE_DT_INST_DEFINE(inst, iqs9151_init, NULL,                       \
-                        &iqs9151_data_##inst,                           \
-                        &iqs9151_config_##inst, POST_KERNEL,            \
-                        CONFIG_INPUT_IQS9151_INIT_PRIORITY, NULL);
+#define IQS9151_RXTX_MAP_DEFINE(inst)                                                \
+    COND_CODE_1(DT_INST_NODE_HAS_PROP(inst, rx_tx_map),                              \
+                (static const uint8_t iqs9151_dt_rxtx_map_##inst[] =                 \
+                     DT_INST_PROP(inst, rx_tx_map);                                  \
+                 BUILD_ASSERT(ARRAY_SIZE(iqs9151_dt_rxtx_map_##inst) <=              \
+                                  ARRAY_SIZE(iqs9151_rxtx_map),                      \
+                              "iqs9151 rx-tx-map exceeds 46 bytes");),               \
+                ())
+
+#define IQS9151_CH_DISABLE_DEFINE(inst)                                              \
+    COND_CODE_1(DT_INST_NODE_HAS_PROP(inst, channel_disable),                        \
+                (static const uint8_t iqs9151_dt_ch_disable_##inst[] =               \
+                     DT_INST_PROP(inst, channel_disable);                            \
+                 BUILD_ASSERT(ARRAY_SIZE(iqs9151_dt_ch_disable_##inst) <=            \
+                                  ARRAY_SIZE(iqs9151_channel_disable),               \
+                              "iqs9151 channel-disable exceeds 88 bytes");),         \
+                ())
+
+#define IQS9151_INIT(inst)                                                           \
+    IQS9151_RXTX_MAP_DEFINE(inst)                                                    \
+    IQS9151_CH_DISABLE_DEFINE(inst)                                                  \
+    static const struct iqs9151_config iqs9151_config_##inst = {                     \
+        .i2c = I2C_DT_SPEC_INST_GET(inst),                                           \
+        .irq_gpio = GPIO_DT_SPEC_INST_GET(inst, irq_gpios),                          \
+        .total_rxs = DT_INST_PROP_OR(inst, total_rxs, 0),                            \
+        .total_txs = DT_INST_PROP_OR(inst, total_txs, 0),                            \
+        .rxtx_map = COND_CODE_1(DT_INST_NODE_HAS_PROP(inst, rx_tx_map),              \
+                                (iqs9151_dt_rxtx_map_##inst), (NULL)),               \
+        .rxtx_map_len = COND_CODE_1(DT_INST_NODE_HAS_PROP(inst, rx_tx_map),          \
+                                    (ARRAY_SIZE(iqs9151_dt_rxtx_map_##inst)), (0)),  \
+        .channel_disable = COND_CODE_1(DT_INST_NODE_HAS_PROP(inst, channel_disable), \
+                                       (iqs9151_dt_ch_disable_##inst), (NULL)),      \
+        .channel_disable_len =                                                       \
+            COND_CODE_1(DT_INST_NODE_HAS_PROP(inst, channel_disable),                \
+                        (ARRAY_SIZE(iqs9151_dt_ch_disable_##inst)), (0)),            \
+    };                                                                               \
+    static struct iqs9151_data iqs9151_data_##inst;                                  \
+    DEVICE_DT_INST_DEFINE(inst, iqs9151_init, NULL,                                  \
+                          &iqs9151_data_##inst,                                      \
+                          &iqs9151_config_##inst, POST_KERNEL,                       \
+                          CONFIG_INPUT_IQS9151_INIT_PRIORITY, NULL);
 
 DT_INST_FOREACH_STATUS_OKAY(IQS9151_INIT);
