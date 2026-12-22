@@ -3146,14 +3146,20 @@ static int iqs9151_configure(const struct device *dev) {
         return ret;
     }
 
-    if (cfg->total_rxs > 0U) {
-        ret = iqs9151_write_chunks(dev, cfg, IQS9151_ADDR_TOTAL_RXS, &cfg->total_rxs, 1U);
-        if (ret) {
-            return ret;
-        }
-    }
-    if (cfg->total_txs > 0U) {
-        ret = iqs9151_write_chunks(dev, cfg, IQS9151_ADDR_TOTAL_TXS, &cfg->total_txs, 1U);
+    if (cfg->total_rxs > 0U || cfg->total_txs > 0U) {
+        /*
+         * Write Trackpad Settings block (0x11E2..0x11E5) as an even-aligned
+         * 4-byte (2-word) transfer. Writing directly to odd address 0x11E3
+         * can be misaligned/ignored by IQS9151, leaving Total Rxs at default.
+         */
+        uint8_t tp_settings[4] = {
+            TRACKPAD_SETTINGS_0_0,
+            (cfg->total_rxs > 0U) ? cfg->total_rxs : TRACKPAD_SETTINGS_0_1,
+            (cfg->total_txs > 0U) ? cfg->total_txs : TRACKPAD_SETTINGS_1_0,
+            TRACKPAD_SETTINGS_1_1,
+        };
+        ret = iqs9151_write_chunks(dev, cfg, IQS9151_ADDR_TRACKPAD_SETTINGS,
+                                   tp_settings, sizeof(tp_settings));
         if (ret) {
             return ret;
         }
