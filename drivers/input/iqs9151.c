@@ -3601,12 +3601,12 @@ void iqs9151_test_force_pinch_session(void *ctx, bool active) {
 #endif
 
 #define IQS9151_RXTX_MAP_DEFINE(inst)                                                \
-    COND_CODE_1(DT_INST_NODE_HAS_PROP(inst, rx_tx_map),                              \
+    COND_CODE_1(DT_INST_NODE_HAS_PROP(inst, rx_tx_mapping),                          \
                 (static const uint8_t iqs9151_dt_rxtx_map_##inst[] =                 \
-                     DT_INST_PROP(inst, rx_tx_map);                                  \
+                     DT_INST_PROP(inst, rx_tx_mapping);                              \
                  BUILD_ASSERT(ARRAY_SIZE(iqs9151_dt_rxtx_map_##inst) <=              \
                                   ARRAY_SIZE(iqs9151_rxtx_map),                      \
-                              "iqs9151 rx-tx-map exceeds 46 bytes");),               \
+                              "iqs9151 rx-tx-mapping exceeds 46 bytes");),           \
                 ())
 
 #define IQS9151_CH_DISABLE_DEFINE(inst)                                              \
@@ -3626,9 +3626,9 @@ void iqs9151_test_force_pinch_session(void *ctx, bool active) {
         .irq_gpio = GPIO_DT_SPEC_INST_GET(inst, irq_gpios),                          \
         .total_rxs = DT_INST_PROP_OR(inst, total_rxs, 0),                            \
         .total_txs = DT_INST_PROP_OR(inst, total_txs, 0),                            \
-        .rxtx_map = COND_CODE_1(DT_INST_NODE_HAS_PROP(inst, rx_tx_map),              \
+        .rxtx_map = COND_CODE_1(DT_INST_NODE_HAS_PROP(inst, rx_tx_mapping),          \
                                 (iqs9151_dt_rxtx_map_##inst), (NULL)),               \
-        .rxtx_map_len = COND_CODE_1(DT_INST_NODE_HAS_PROP(inst, rx_tx_map),          \
+        .rxtx_map_len = COND_CODE_1(DT_INST_NODE_HAS_PROP(inst, rx_tx_mapping),      \
                                     (ARRAY_SIZE(iqs9151_dt_rxtx_map_##inst)), (0)),  \
         .channel_disable = COND_CODE_1(DT_INST_NODE_HAS_PROP(inst, channel_disable), \
                                        (iqs9151_dt_ch_disable_##inst), (NULL)),      \

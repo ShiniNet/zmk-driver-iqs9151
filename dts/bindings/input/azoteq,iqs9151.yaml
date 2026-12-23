@@ -23,7 +23,7 @@ properties:
       Number of Tx channels on the trackpad sensor (register 0x11E4).
       When omitted, the built-in default from iqs9151_init.h is used.
 
-  rx-tx-map:
+  rx-tx-mapping:
     type: uint8-array
     description: >
       Rx/Tx electrode mapping array written to registers 0x1218..0x1245
@@ -37,5 +37,5 @@ properties:
     description: >
       Optional channel disable bitmask written to registers 0x1246..0x129D
       (up to 88 bytes; remaining bytes are zero-padded).
-      If omitted and rx-tx-map is specified, all channels are enabled (zeros).
+      If omitted and rx-tx-mapping is specified, all channels are enabled (zeros).
       If both are omitted, the built-in default from iqs9151_init.h is used.
