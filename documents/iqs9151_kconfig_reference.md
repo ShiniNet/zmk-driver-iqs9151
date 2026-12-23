@@ -37,7 +37,14 @@
 |`CONFIG_INPUT_IQS9151_ATI_TARGETCOUNT`|int|`400`|Trackpad ATIターゲット|
 |`CONFIG_INPUT_IQS9151_DYNAMIC_FILTER_BOTTOM_SPEED`|int|`30`|Dynamic Filter Bottom Speed（有効域 `0..2047`）|
 |`CONFIG_INPUT_IQS9151_DYNAMIC_FILTER_TOP_SPEED`|int|`511`|Dynamic Filter Top Speed（有効域 `0..2047`）|
-|`CONFIG_INPUT_IQS9151_DYNAMIC_FILTER_BOTTOM_BETA`|int|`20`|Dynamic Filter Bottom Beta|
+|`CONFIG_INPUT_IQS9151_DYNAMIC_FILTER_BOTTOM_BETA`|int|`20`|Dynamic Filter Bottom Beta（大きいほど低速時の平滑化が強い、`0..255`）|
+|`CONFIG_INPUT_IQS9151_TOUCH_SET_THRESHOLD`|int|`30`|Trackpad Touch Set Threshold Multiplier（`0x11CC`、`1..255`、既定値は `iqs9151_init.h` と同一）|
+|`CONFIG_INPUT_IQS9151_TOUCH_CLEAR_THRESHOLD`|int|`26`|Trackpad Touch Clear Threshold Multiplier（`0x11CD`、`1..255`、`SET` 以下であること）|
+|`CONFIG_INPUT_IQS9151_IIR_FILTER_ENABLE`|bool|`y`|XY IIR 座標フィルタ有効/無効（`0x11E2` bit 3）|
+|`CONFIG_INPUT_IQS9151_IIR_STATIC_FILTER`|bool|`n`|IIR フィルタを動的から固定ダンピングへ切替（`0x11E2` bit 4）|
+|`CONFIG_INPUT_IQS9151_STATIC_FILTER_BETA`|int|`20`|XY Static Filter Beta（`0x11EF`、`0..255`）|
+|`CONFIG_INPUT_IQS9151_JITTER_FILTER_ENABLE`|bool|`y`|Jitter フィルタ有効/無効（`0x11E2` bit 5）|
+|`CONFIG_INPUT_IQS9151_JITTER_FILTER_DELTA`|int|`2`|Jitter Filter Delta Threshold（`0x11F4`、`0..255`）|
 
 ## 4. Pointer & Scroll Transform (Driver-side)
 

@@ -234,6 +234,8 @@ struct iqs9151_frame {
     uint8_t finger_count;
     uint16_t finger1_x;
     uint16_t finger1_y;
+    uint16_t finger1_strength;
+    uint16_t finger1_area;
     uint16_t finger2_x;
     uint16_t finger2_y;
 };
@@ -1106,6 +1108,8 @@ static void iqs9151_parse_frame(const uint8_t *raw, struct iqs9151_frame *frame)
         (uint8_t)(frame->trackpad_flags & IQS9151_TP_FINGER_COUNT_MASK);
     frame->finger1_x = sys_get_le16(&raw[16]);
     frame->finger1_y = sys_get_le16(&raw[18]);
+    frame->finger1_strength = sys_get_le16(&raw[20]);
+    frame->finger1_area = sys_get_le16(&raw[22]);
     frame->finger2_x = sys_get_le16(&raw[24]);
     frame->finger2_y = sys_get_le16(&raw[26]);
 }
@@ -2942,10 +2946,11 @@ static void iqs9151_process_frame(struct iqs9151_data *data,
     iqs9151_report_frame_events(data, dev, frame, &two_result, cursor_moving,
                                 suppress_cursor_tail, cursor_dx, cursor_dy);
 
-    LOG_DBG("rel x=%d y=%d info=0x%04x tp=0x%04x finger=%d f1x=%u f1y=%u f2x=%u f2y=%u",
+    LOG_DBG("rel x=%d y=%d info=0x%04x tp=0x%04x finger=%d f1x=%u f1y=%u f2x=%u f2y=%u str=%u area=%u",
             frame->rel_x, frame->rel_y, frame->info_flags, frame->trackpad_flags,
             frame->finger_count, frame->finger1_x, frame->finger1_y,
-            frame->finger2_x, frame->finger2_y);
+            frame->finger2_x, frame->finger2_y,
+            frame->finger1_strength, frame->finger1_area);
     LOG_DBG("gesture_state: hold_button=0x%04x 2f_mode=%d",
             data->hold_button,
             data->two_finger.mode);
@@ -3257,6 +3262,10 @@ static int iqs9151_configure(const struct device *dev) {
 }
 
 static int iqs9151_apply_kconfig_overrides(const struct device *dev) {
+    BUILD_ASSERT(CONFIG_INPUT_IQS9151_TOUCH_CLEAR_THRESHOLD <=
+                     CONFIG_INPUT_IQS9151_TOUCH_SET_THRESHOLD,
+                 "IQS9151 touch clear threshold must not exceed set threshold");
+
     const struct iqs9151_config *cfg = dev->config;
     uint16_t rotate_bits = 0U;
     int ret;
@@ -3273,14 +3282,42 @@ static int iqs9151_apply_kconfig_overrides(const struct device *dev) {
                       IQS9151_TRACKPAD_SETTING_FLIP_X;
     }
 
+    uint16_t tp_settings_mask = IQS9151_TRACKPAD_SETTING_FLIP_X |
+                                IQS9151_TRACKPAD_SETTING_FLIP_Y |
+                                IQS9151_TRACKPAD_SETTING_SWITCH_XY |
+                                IQS9151_TRACKPAD_SETTING_IIR_FILTER |
+                                IQS9151_TRACKPAD_SETTING_IIR_STATIC |
+                                IQS9151_TRACKPAD_SETTING_JITTER_FILTER;
+    uint16_t tp_settings_val = rotate_bits;
+
+    if (IS_ENABLED(CONFIG_INPUT_IQS9151_IIR_FILTER_ENABLE)) {
+        tp_settings_val |= IQS9151_TRACKPAD_SETTING_IIR_FILTER;
+    }
+    if (IS_ENABLED(CONFIG_INPUT_IQS9151_IIR_STATIC_FILTER)) {
+        tp_settings_val |= IQS9151_TRACKPAD_SETTING_IIR_STATIC;
+    }
+    if (IS_ENABLED(CONFIG_INPUT_IQS9151_JITTER_FILTER_ENABLE)) {
+        tp_settings_val |= IQS9151_TRACKPAD_SETTING_JITTER_FILTER;
+    }
+
     ret = iqs9151_update_bits_u16(cfg, IQS9151_ADDR_TRACKPAD_SETTINGS,
-                                  IQS9151_TRACKPAD_SETTING_FLIP_X |
-                                      IQS9151_TRACKPAD_SETTING_FLIP_Y |
-                                      IQS9151_TRACKPAD_SETTING_SWITCH_XY,
-                                  rotate_bits);
+                                  tp_settings_mask, tp_settings_val);
     if (ret != 0) {
-        LOG_ERR("Failed to apply rotate settings (%d)", ret);
+        LOG_ERR("Failed to apply trackpad settings (%d)", ret);
         return ret;
+    }
+
+    {
+        uint8_t touch_thr[2] = {
+            (uint8_t)CONFIG_INPUT_IQS9151_TOUCH_SET_THRESHOLD,
+            (uint8_t)CONFIG_INPUT_IQS9151_TOUCH_CLEAR_THRESHOLD,
+        };
+        ret = iqs9151_i2c_write(cfg, IQS9151_ADDR_TOUCH_SET_THRESHOLD,
+                                touch_thr, sizeof(touch_thr));
+        if (ret != 0) {
+            LOG_ERR("Failed to apply touch thresholds (%d)", ret);
+            return ret;
+        }
     }
 
     ret = iqs9151_write_u16(cfg, IQS9151_ADDR_X_RESOLUTION,
@@ -3318,11 +3355,24 @@ static int iqs9151_apply_kconfig_overrides(const struct device *dev) {
         return ret;
     }
 
-    ret = iqs9151_i2c_write(
-        cfg, IQS9151_ADDR_XY_DYNAMIC_FILTER_BOTTOM_BETA,
-        (const uint8_t[]){(uint8_t)CONFIG_INPUT_IQS9151_DYNAMIC_FILTER_BOTTOM_BETA}, 1);
+    {
+        uint8_t filter_betas[2] = {
+            (uint8_t)CONFIG_INPUT_IQS9151_DYNAMIC_FILTER_BOTTOM_BETA,
+            (uint8_t)CONFIG_INPUT_IQS9151_STATIC_FILTER_BETA,
+        };
+        ret = iqs9151_i2c_write(cfg, IQS9151_ADDR_XY_DYNAMIC_FILTER_BOTTOM_BETA,
+                                filter_betas, sizeof(filter_betas));
+        if (ret != 0) {
+            LOG_ERR("Failed to apply filter betas (%d)", ret);
+            return ret;
+        }
+    }
+
+    ret = iqs9151_update_bits_u16(
+        cfg, IQS9151_ADDR_JITTER_FILTER_DELTA, 0x00FFU,
+        (uint16_t)(uint8_t)CONFIG_INPUT_IQS9151_JITTER_FILTER_DELTA);
     if (ret != 0) {
-        LOG_ERR("Failed to apply dynamic filter bottom beta (%d)", ret);
+        LOG_ERR("Failed to apply jitter filter delta (%d)", ret);
         return ret;
     }
 

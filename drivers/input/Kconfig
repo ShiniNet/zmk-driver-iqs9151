@@ -101,6 +101,60 @@ config INPUT_IQS9151_DYNAMIC_FILTER_BOTTOM_BETA
     help
       XY Dynamic Filter Bottom Beta (0x11EE).
 
+config INPUT_IQS9151_TOUCH_SET_THRESHOLD
+    int "IQS9151 touch set threshold multiplier"
+    range 1 255
+    default 30
+    help
+      Trackpad Touch Set Threshold Multiplier (0x11CC).
+      Default 30 (0x1E) matches iqs9151_init.h for backward compatibility.
+
+config INPUT_IQS9151_TOUCH_CLEAR_THRESHOLD
+    int "IQS9151 touch clear threshold multiplier"
+    range 1 255
+    default 26
+    help
+      Trackpad Touch Clear Threshold Multiplier (0x11CD).
+      Default 26 (0x1A) matches iqs9151_init.h for backward compatibility.
+
+config INPUT_IQS9151_IIR_FILTER_ENABLE
+    bool "IQS9151 XY IIR filter enable"
+    default y
+    help
+      Enable XY IIR coordinate filter in Trackpad Settings (0x11E2 bit 3).
+      Default y matches iqs9151_init.h for backward compatibility.
+
+config INPUT_IQS9151_IIR_STATIC_FILTER
+    bool "IQS9151 use static IIR filter instead of dynamic"
+    default n
+    help
+      Select fixed static damping instead of speed-adaptive dynamic damping
+      in Trackpad Settings (0x11E2 bit 4).
+      Default n matches iqs9151_init.h for backward compatibility.
+
+config INPUT_IQS9151_STATIC_FILTER_BETA
+    int "IQS9151 static filter beta"
+    range 0 255
+    default 20
+    help
+      XY Static Filter Beta (0x11EF).
+      Default 20 (0x14) matches iqs9151_init.h for backward compatibility.
+
+config INPUT_IQS9151_JITTER_FILTER_ENABLE
+    bool "IQS9151 jitter filter enable"
+    default y
+    help
+      Enable Jitter Filter in Trackpad Settings (0x11E2 bit 5).
+      Default y matches iqs9151_init.h for backward compatibility.
+
+config INPUT_IQS9151_JITTER_FILTER_DELTA
+    int "IQS9151 jitter filter delta threshold"
+    range 0 255
+    default 2
+    help
+      Jitter Filter Delta Threshold (0x11F4).
+      Default 2 (0x02) matches iqs9151_init.h for backward compatibility.
+
 config INPUT_IQS9151_CURSOR_SPEED_PCT
     int "IQS9151 cursor speed (%)"
     range 10 300
