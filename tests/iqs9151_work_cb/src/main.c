@@ -2174,4 +2174,173 @@ ZTEST_F(iqs9151_work_cb, test_cursor_accel_seeds_inertia_with_accelerated_delta)
                  "Cursor inertia should start smoothly after accelerated flick");
 }
 
+static struct iqs9151_test_frame make_frame_str(uint8_t finger_count,
+                                                uint16_t trackpad_flags,
+                                                int16_t rel_x, int16_t rel_y,
+                                                uint16_t finger1_x, uint16_t finger1_y,
+                                                uint16_t strength) {
+    struct iqs9151_test_frame f =
+        make_frame(finger_count, trackpad_flags, rel_x, rel_y, 0, finger1_x, finger1_y, 0, 0);
+    f.finger1_strength = strength;
+    return f;
+}
+
+ZTEST_F(iqs9151_work_cb, test_1f_strength_gate_rejects_hover_and_uses_75pct_hysteresis) {
+    struct iqs9151_runtime_config cfg;
+    iqs9151_get_runtime_config(&cfg);
+    cfg.touch_1f_strength_min = 600;
+    cfg.liftoff_1f_drop_pct = 0;
+    cfg.tap_1f_enable = false;
+    iqs9151_set_runtime_config(&cfg);
+
+    const uint16_t mov = IQS9151_TP_FINGER1_CONFIDENCE | IQS9151_TP_MOVEMENT_DETECTED | 1U;
+    const struct iqs9151_test_frame hover1 = make_frame_str(1U, mov, 10, -5, 500, 500, 300);
+    const struct iqs9151_test_frame hover2 = make_frame_str(1U, mov, 12, -4, 512, 496, 599);
+    const struct iqs9151_test_frame land = make_frame_str(1U, mov, 15, 3, 527, 499, 600);
+    const struct iqs9151_test_frame hold_mid = make_frame_str(1U, mov, 8, 2, 535, 501, 450);
+    const struct iqs9151_test_frame release_low = make_frame_str(1U, mov, 20, -10, 555, 491, 449);
+
+    iqs9151_test_process_frame(fixture->ctx, &hover1, 0);
+    iqs9151_test_process_frame(fixture->ctx, &hover2, 10);
+    zassert_equal(fixture->log.count, 0U, "Hover frames below 600 must not emit cursor moves");
+    zassert_equal(iqs9151_test_prev_finger_count(fixture->ctx), 0U);
+
+    iqs9151_test_process_frame(fixture->ctx, &land, 20);
+    zassert_equal(fixture->log.count, 0U, "Virtual 0->1 frame must suppress stale rel delta");
+    zassert_equal(iqs9151_test_prev_finger_count(fixture->ctx), 1U);
+
+    iqs9151_test_process_frame(fixture->ctx, &hold_mid, 30);
+    zassert_equal(fixture->log.count, 2U, "Strength at 75%% hysteresis (450) should remain active");
+    zassert_equal(fixture->log.events[0].value, 8);
+    zassert_equal(fixture->log.events[1].value, 2);
+
+    iqs9151_test_process_frame(fixture->ctx, &release_low, 40);
+    zassert_equal(fixture->log.count, 2U, "Strength below 450 should virtually release");
+    zassert_equal(iqs9151_test_prev_finger_count(fixture->ctx), 0U);
+}
+
+ZTEST_F(iqs9151_work_cb, test_1f_strength_gate_rescues_tap_from_hover_approach_drift) {
+    struct iqs9151_runtime_config cfg;
+    iqs9151_get_runtime_config(&cfg);
+    cfg.touch_1f_strength_min = 600;
+    cfg.tap_1f_enable = true;
+    cfg.tap_drag_1f_enable = false;
+    cfg.tap_1f_move = 50;
+    cfg.tap_1f_max_ms = 250;
+    iqs9151_set_runtime_config(&cfg);
+
+    const uint16_t still = IQS9151_TP_FINGER1_CONFIDENCE | 1U;
+    /* Hover approach drifts +60 counts (> tap_1f_move=50) before real contact. */
+    const struct iqs9151_test_frame h1 = make_frame_str(1U, still, 0, 0, 1000, 1000, 250);
+    const struct iqs9151_test_frame h2 = make_frame_str(1U, still, 0, 0, 1060, 1000, 495);
+    /* Solid touch moves only +6 counts, then releases cleanly. */
+    const struct iqs9151_test_frame t1 = make_frame_str(1U, still, 0, 0, 1062, 1000, 750);
+    const struct iqs9151_test_frame t2 = make_frame_str(1U, still, 0, 0, 1068, 1002, 1500);
+    const struct iqs9151_test_frame rel = make_frame_str(0U, 0U, 0, 0, 0, 0, 0);
+
+    iqs9151_test_process_frame(fixture->ctx, &h1, 0);
+    iqs9151_test_process_frame(fixture->ctx, &h2, 10);
+    iqs9151_test_process_frame(fixture->ctx, &t1, 20);
+    iqs9151_test_process_frame(fixture->ctx, &t2, 40);
+    iqs9151_test_process_frame(fixture->ctx, &rel, 60);
+
+    zassert_equal(fixture->log.count, 2U, "Expected click press+release");
+    zassert_equal(fixture->log.events[0].type, IQS9151_TEST_EVENT_KEY);
+    zassert_equal(fixture->log.events[0].code, INPUT_BTN_0);
+    zassert_equal(fixture->log.events[0].value, 1);
+    zassert_equal(fixture->log.events[1].code, INPUT_BTN_0);
+    zassert_equal(fixture->log.events[1].value, 0);
+}
+
+ZTEST_F(iqs9151_work_cb, test_1f_liftoff_drop_guard_suppresses_spike_and_false_inertia) {
+    struct iqs9151_runtime_config cfg;
+    iqs9151_get_runtime_config(&cfg);
+    cfg.touch_1f_strength_min = 600;
+    cfg.liftoff_1f_drop_pct = 12;
+    cfg.tap_1f_enable = false;
+    cfg.cursor_inertia_enable = true;
+    cfg.cursor_inertia_min_samples = 2;
+    cfg.cursor_inertia_min_avg_speed = 10;
+    iqs9151_set_runtime_config(&cfg);
+
+    const uint16_t mov = IQS9151_TP_FINGER1_CONFIDENCE | IQS9151_TP_MOVEMENT_DETECTED | 1U;
+    const struct iqs9151_test_frame land = make_frame_str(1U, mov, 0, 0, 500, 500, 2400);
+    const struct iqs9151_test_frame aim1 = make_frame_str(1U, mov, 3, 0, 503, 500, 2450);
+    const struct iqs9151_test_frame aim2 = make_frame_str(1U, mov, 2, 0, 505, 500, 2420);
+    /* Peel-off strength drops -25% then -40% with large fake centroid spikes. */
+    const struct iqs9151_test_frame peel1 = make_frame_str(1U, mov, 18, -4, 523, 496, 1800);
+    const struct iqs9151_test_frame peel2 = make_frame_str(1U, mov, 19, 23, 542, 519, 1080);
+    const struct iqs9151_test_frame rel = make_frame_str(0U, 0U, 0, 0, 0, 0, 0);
+
+    iqs9151_test_process_frame(fixture->ctx, &land, 0);
+    iqs9151_test_process_frame(fixture->ctx, &aim1, 10);
+    iqs9151_test_process_frame(fixture->ctx, &aim2, 20);
+    iqs9151_test_process_frame(fixture->ctx, &peel1, 30);
+    iqs9151_test_process_frame(fixture->ctx, &peel2, 40);
+    iqs9151_test_process_frame(fixture->ctx, &rel, 50);
+
+    /* Only aim1 and aim2 (2 XY pairs = 4 events) should be emitted. */
+    zassert_equal(fixture->log.count, 4U, "Lift-off peel spikes must be suppressed");
+    zassert_equal(fixture->log.events[0].value, 3);
+    zassert_equal(fixture->log.events[2].value, 2);
+    zassert_false(iqs9151_test_cursor_inertia_active(fixture->ctx),
+                  "False cursor inertia must not trigger from suppressed peel-off spikes");
+}
+
+ZTEST_F(iqs9151_work_cb, test_1f_liftoff_drop_guard_preserves_intentional_fast_flick_inertia) {
+    struct iqs9151_runtime_config cfg;
+    iqs9151_get_runtime_config(&cfg);
+    cfg.touch_1f_strength_min = 600;
+    cfg.liftoff_1f_drop_pct = 12;
+    cfg.cursor_inertia_enable = true;
+    cfg.cursor_inertia_min_samples = 2;
+    cfg.cursor_inertia_min_avg_speed = 10;
+    cfg.cursor_inertia_stale_gap_ms = 35;
+    iqs9151_set_runtime_config(&cfg);
+
+    const uint16_t mov = IQS9151_TP_FINGER1_CONFIDENCE | IQS9151_TP_MOVEMENT_DETECTED | 1U;
+    const struct iqs9151_test_frame land = make_frame_str(1U, mov, 0, 0, 500, 500, 2400);
+    const struct iqs9151_test_frame flick1 = make_frame_str(1U, mov, 60, 0, 560, 500, 2400);
+    const struct iqs9151_test_frame flick2 = make_frame_str(1U, mov, 75, 0, 635, 500, 2380);
+    /* 3 consecutive falling-strength frames (40ms > stale_gap_ms=35ms) during pad->tip pull flick. */
+    const struct iqs9151_test_frame peel1 = make_frame_str(1U, mov, 60, 0, 695, 500, 1950);
+    const struct iqs9151_test_frame peel2 = make_frame_str(1U, mov, 45, 0, 740, 500, 1450);
+    const struct iqs9151_test_frame peel3 = make_frame_str(1U, mov, 30, 0, 770, 500, 950);
+    const struct iqs9151_test_frame rel = make_frame_str(0U, 0U, 0, 0, 0, 0, 0);
+
+    iqs9151_test_process_frame(fixture->ctx, &land, 0);
+    iqs9151_test_process_frame(fixture->ctx, &flick1, 10);
+    iqs9151_test_process_frame(fixture->ctx, &flick2, 20);
+    iqs9151_test_process_frame(fixture->ctx, &peel1, 30);
+    iqs9151_test_process_frame(fixture->ctx, &peel2, 40);
+    iqs9151_test_process_frame(fixture->ctx, &peel3, 50);
+    iqs9151_test_process_frame(fixture->ctx, &rel, 60);
+
+    zassert_equal(fixture->log.count, 10U, "Fast flick bypasses lift-off suppression seamlessly");
+    zassert_true(iqs9151_test_cursor_inertia_active(fixture->ctx),
+                 "Intentional fast flick must trigger cursor inertia even across 3 peel frames");
+}
+
+ZTEST_F(iqs9151_work_cb, test_1f_liftoff_drop_guard_recovers_when_strength_rises) {
+    struct iqs9151_runtime_config cfg;
+    iqs9151_get_runtime_config(&cfg);
+    cfg.touch_1f_strength_min = 600;
+    cfg.liftoff_1f_drop_pct = 12;
+    iqs9151_set_runtime_config(&cfg);
+
+    const uint16_t mov = IQS9151_TP_FINGER1_CONFIDENCE | IQS9151_TP_MOVEMENT_DETECTED | 1U;
+    const struct iqs9151_test_frame land = make_frame_str(1U, mov, 0, 0, 500, 500, 2000);
+    const struct iqs9151_test_frame drop = make_frame_str(1U, mov, 15, 0, 515, 500, 1600);
+    const struct iqs9151_test_frame recover = make_frame_str(1U, mov, 6, 1, 521, 501, 1850);
+
+    iqs9151_test_process_frame(fixture->ctx, &land, 0);
+    iqs9151_test_process_frame(fixture->ctx, &drop, 10);
+    zassert_equal(fixture->log.count, 0U, "Drop frame should be suppressed");
+
+    iqs9151_test_process_frame(fixture->ctx, &recover, 20);
+    zassert_equal(fixture->log.count, 2U, "Rising strength should immediately resume cursor output");
+    zassert_equal(fixture->log.events[0].value, 6);
+    zassert_equal(fixture->log.events[1].value, 1);
+}
+
 ZTEST_SUITE(iqs9151_work_cb, NULL, iqs9151_work_cb_setup, iqs9151_work_cb_before, NULL, NULL);

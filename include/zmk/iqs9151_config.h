@@ -49,6 +49,8 @@ struct iqs9151_runtime_config {
     bool tap_1f_enable;
     uint16_t tap_1f_max_ms;
     int32_t tap_1f_move;
+    uint16_t touch_1f_strength_min; /* 0 = disabled, release hysteresis = 75% */
+    uint8_t liftoff_1f_drop_pct;    /* 0 = disabled, 1..50% per-frame drop */
     bool tap_drag_1f_enable;
     uint16_t tap_drag_1f_gap_ms;
     bool tap_drag_1f_lock_enable;

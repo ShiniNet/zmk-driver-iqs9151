@@ -69,6 +69,9 @@ LOG_MODULE_REGISTER(iqs9151, CONFIG_INPUT_IQS9151_LOG_LEVEL);
 #define IQS9151_FINGER_HISTORY_SIZE 5
 #define TWO_FINGER_PINCH_WHEEL_DIV 12
 #define TWO_FINGER_PINCH_WHEEL_GAIN_DEN 10
+#define IQS9151_1F_STRENGTH_RELEASE_NUM 3U
+#define IQS9151_1F_STRENGTH_RELEASE_DEN 4U
+#define IQS9151_1F_LIFTOFF_MAX_PRE_SPEED 30U
 
 static const struct iqs9151_runtime_config iqs9151_default_rt_cfg = {
     .cursor_speed_pct = CONFIG_INPUT_IQS9151_CURSOR_SPEED_PCT,
@@ -98,6 +101,8 @@ static const struct iqs9151_runtime_config iqs9151_default_rt_cfg = {
     .tap_1f_enable = IS_ENABLED(CONFIG_INPUT_IQS9151_1F_TAP_ENABLE),
     .tap_1f_max_ms = CONFIG_INPUT_IQS9151_1F_TAP_MAX_MS,
     .tap_1f_move = CONFIG_INPUT_IQS9151_1F_TAP_MOVE,
+    .touch_1f_strength_min = CONFIG_INPUT_IQS9151_1F_TOUCH_STRENGTH_MIN,
+    .liftoff_1f_drop_pct = CONFIG_INPUT_IQS9151_1F_LIFTOFF_DROP_PCT,
     .tap_drag_1f_enable = IS_ENABLED(CONFIG_INPUT_IQS9151_1F_PRESSHOLD_ENABLE),
     .tap_drag_1f_gap_ms = CONFIG_INPUT_IQS9151_1F_TAPDRAG_GAP_MAX_MS,
     .tap_drag_1f_lock_enable = IS_ENABLED(CONFIG_INPUT_IQS9151_1F_TAPDRAG_LOCK_ENABLE),
@@ -158,6 +163,8 @@ static struct iqs9151_runtime_config iqs9151_rt_cfg = {
     .tap_1f_enable = IS_ENABLED(CONFIG_INPUT_IQS9151_1F_TAP_ENABLE),
     .tap_1f_max_ms = CONFIG_INPUT_IQS9151_1F_TAP_MAX_MS,
     .tap_1f_move = CONFIG_INPUT_IQS9151_1F_TAP_MOVE,
+    .touch_1f_strength_min = CONFIG_INPUT_IQS9151_1F_TOUCH_STRENGTH_MIN,
+    .liftoff_1f_drop_pct = CONFIG_INPUT_IQS9151_1F_LIFTOFF_DROP_PCT,
     .tap_drag_1f_enable = IS_ENABLED(CONFIG_INPUT_IQS9151_1F_PRESSHOLD_ENABLE),
     .tap_drag_1f_gap_ms = CONFIG_INPUT_IQS9151_1F_TAPDRAG_GAP_MAX_MS,
     .tap_drag_1f_lock_enable = IS_ENABLED(CONFIG_INPUT_IQS9151_1F_TAPDRAG_LOCK_ENABLE),
@@ -392,6 +399,11 @@ struct iqs9151_data {
     int64_t cursor_accel_last_ms;
     int32_t cursor_accel_rem_x;
     int32_t cursor_accel_rem_y;
+    bool one_finger_strength_active;
+    bool one_finger_liftoff_suppress;
+    bool one_finger_liftoff_bypass;
+    uint16_t one_finger_prev_strength;
+    uint16_t one_finger_prev_speed;
 };
 
 #ifdef CONFIG_INPUT_IQS9151_TEST
@@ -2569,6 +2581,146 @@ static int iqs9151_read_frame(const struct iqs9151_config *cfg,
     return 0;
 }
 
+static void iqs9151_reset_1f_strength_state(struct iqs9151_data *data) {
+    data->one_finger_strength_active = false;
+    data->one_finger_liftoff_suppress = false;
+    data->one_finger_liftoff_bypass = false;
+    data->one_finger_prev_strength = 0U;
+    data->one_finger_prev_speed = 0U;
+}
+
+static uint16_t iqs9151_frame_rel_speed(const struct iqs9151_frame *frame) {
+    if ((frame->trackpad_flags & IQS9151_TP_MOVEMENT_DETECTED) == 0U) {
+        return 0U;
+    }
+    const int32_t spd = iqs9151_abs32(frame->rel_x) + iqs9151_abs32(frame->rel_y);
+    return (uint16_t)CLAMP(spd, 0, UINT16_MAX);
+}
+
+static void iqs9151_apply_1f_strength_filters(struct iqs9151_data *data,
+                                              const struct iqs9151_frame *raw,
+                                              struct iqs9151_frame *out) {
+    struct iqs9151_runtime_config rt;
+    iqs9151_get_runtime_config(&rt);
+
+    *out = *raw;
+
+    if (raw->finger_count == 0U) {
+        iqs9151_reset_1f_strength_state(data);
+        return;
+    }
+
+    if (raw->finger_count >= 2U) {
+        data->one_finger_strength_active = true;
+        data->one_finger_liftoff_suppress = false;
+        data->one_finger_liftoff_bypass = false;
+        data->one_finger_prev_strength = 0U;
+        data->one_finger_prev_speed = 0U;
+        return;
+    }
+
+    /* Single-finger (finger_count == 1) software hover gate & lift-off drop guard. */
+    const uint16_t min_str = rt.touch_1f_strength_min;
+    const uint8_t drop_pct = (uint8_t)MIN(rt.liftoff_1f_drop_pct, 50U);
+
+    if (min_str == 0U && drop_pct == 0U) {
+        data->one_finger_strength_active = true;
+        data->one_finger_liftoff_suppress = false;
+        data->one_finger_liftoff_bypass = false;
+        data->one_finger_prev_strength = raw->finger1_strength;
+        data->one_finger_prev_speed = iqs9151_frame_rel_speed(raw);
+        return;
+    }
+
+    if (min_str > 0U) {
+        if (!data->one_finger_strength_active) {
+            if (raw->finger1_strength < min_str) {
+                out->finger_count = 0U;
+                out->rel_x = 0;
+                out->rel_y = 0;
+                out->trackpad_flags &=
+                    (uint16_t)~(IQS9151_TP_FINGER_COUNT_MASK | IQS9151_TP_MOVEMENT_DETECTED);
+                out->finger1_x = UINT16_MAX;
+                out->finger1_y = UINT16_MAX;
+                data->one_finger_liftoff_suppress = false;
+                data->one_finger_liftoff_bypass = false;
+                data->one_finger_prev_strength = 0U;
+                data->one_finger_prev_speed = 0U;
+                return;
+            }
+            data->one_finger_strength_active = true;
+            data->one_finger_liftoff_suppress = false;
+            data->one_finger_liftoff_bypass = false;
+            data->one_finger_prev_strength = raw->finger1_strength;
+            data->one_finger_prev_speed = 0U;
+            /* Virtual 0->1 touchdown: suppress stale rel delta on the first accepted frame. */
+            out->rel_x = 0;
+            out->rel_y = 0;
+            out->trackpad_flags &= (uint16_t)~IQS9151_TP_MOVEMENT_DETECTED;
+            return;
+        }
+
+        const uint32_t release_thr =
+            ((uint32_t)min_str * IQS9151_1F_STRENGTH_RELEASE_NUM) /
+            IQS9151_1F_STRENGTH_RELEASE_DEN;
+        if (raw->finger1_strength < release_thr) {
+            out->finger_count = 0U;
+            out->rel_x = 0;
+            out->rel_y = 0;
+            out->trackpad_flags &=
+                (uint16_t)~(IQS9151_TP_FINGER_COUNT_MASK | IQS9151_TP_MOVEMENT_DETECTED);
+            out->finger1_x = UINT16_MAX;
+            out->finger1_y = UINT16_MAX;
+            iqs9151_reset_1f_strength_state(data);
+            return;
+        }
+    } else if (!data->one_finger_strength_active) {
+        data->one_finger_strength_active = true;
+        data->one_finger_liftoff_suppress = false;
+        data->one_finger_liftoff_bypass = false;
+        data->one_finger_prev_strength = raw->finger1_strength;
+        data->one_finger_prev_speed = iqs9151_frame_rel_speed(raw);
+        return;
+    }
+
+    if (drop_pct > 0U) {
+        if (data->one_finger_prev_strength > 0U) {
+            if (((uint32_t)raw->finger1_strength * 100U) <=
+                ((uint32_t)data->one_finger_prev_strength * (100U - (uint32_t)drop_pct))) {
+                if (!data->one_finger_liftoff_suppress && !data->one_finger_liftoff_bypass) {
+                    if (data->one_finger_prev_speed > IQS9151_1F_LIFTOFF_MAX_PRE_SPEED) {
+                        /* Fast flick in progress: bypass lift-off suppression so inertia stays crisp. */
+                        data->one_finger_liftoff_bypass = true;
+                    } else {
+                        data->one_finger_liftoff_suppress = true;
+                    }
+                }
+            } else if (raw->finger1_strength > data->one_finger_prev_strength) {
+                data->one_finger_liftoff_suppress = false;
+                data->one_finger_liftoff_bypass = false;
+            }
+        }
+        data->one_finger_prev_strength = raw->finger1_strength;
+
+        if (data->one_finger_liftoff_suppress) {
+            out->rel_x = 0;
+            out->rel_y = 0;
+            out->trackpad_flags &= (uint16_t)~IQS9151_TP_MOVEMENT_DETECTED;
+            if (iqs9151_finger1_valid(&data->prev_frame)) {
+                out->finger1_x = data->prev_frame.finger1_x;
+                out->finger1_y = data->prev_frame.finger1_y;
+            }
+        } else {
+            data->one_finger_prev_speed = iqs9151_frame_rel_speed(raw);
+        }
+    } else {
+        data->one_finger_liftoff_suppress = false;
+        data->one_finger_liftoff_bypass = false;
+        data->one_finger_prev_strength = raw->finger1_strength;
+        data->one_finger_prev_speed = iqs9151_frame_rel_speed(raw);
+    }
+}
+
 static bool iqs9151_handle_show_reset(struct iqs9151_data *data,
                                       const struct iqs9151_frame *frame) {
     const struct device *dev = data->dev;
@@ -2590,6 +2742,7 @@ static bool iqs9151_handle_show_reset(struct iqs9151_data *data,
     data->scroll_scale_rem_x = 0;
     data->scroll_scale_rem_y = 0;
     iqs9151_cursor_accel_reset(data);
+    iqs9151_reset_1f_strength_state(data);
     memset(&data->prev_frame, 0, sizeof(data->prev_frame));
     return true;
 }
@@ -2881,26 +3034,33 @@ static void iqs9151_report_frame_events(struct iqs9151_data *data,
 }
 
 static void iqs9151_process_frame(struct iqs9151_data *data,
-                                  const struct iqs9151_frame *frame,
+                                  const struct iqs9151_frame *raw_frame,
                                   int64_t now_ms) {
     const struct device *dev = data->dev;
     const struct iqs9151_frame prev_frame = data->prev_frame;
+    struct iqs9151_frame eff_frame;
     struct iqs9151_two_finger_result two_result;
-    const bool cursor_moving =
-        (frame->trackpad_flags & IQS9151_TP_MOVEMENT_DETECTED) != 0U;
     bool released_from_hold;
     bool suppress_cursor_tail;
 
     iqs9151_two_finger_result_reset(&two_result);
 
-    const bool reset = iqs9151_handle_show_reset(data, frame);
-    const bool touching = !reset && frame->finger_count > 0U;
+    const bool reset = iqs9151_handle_show_reset(data, raw_frame);
+    if (reset) {
+        if (IS_ENABLED(CONFIG_INPUT_IQS9151_REPORT_TOUCH) && prev_frame.finger_count > 0U) {
+            iqs9151_report_key_event(dev, INPUT_BTN_TOUCH, false, true, K_FOREVER);
+        }
+        return;
+    }
+
+    iqs9151_apply_1f_strength_filters(data, raw_frame, &eff_frame);
+    const struct iqs9151_frame *frame = &eff_frame;
+    const bool cursor_moving =
+        (frame->trackpad_flags & IQS9151_TP_MOVEMENT_DETECTED) != 0U;
+    const bool touching = frame->finger_count > 0U;
     if (IS_ENABLED(CONFIG_INPUT_IQS9151_REPORT_TOUCH) &&
         touching != (prev_frame.finger_count > 0U)) {
         iqs9151_report_key_event(dev, INPUT_BTN_TOUCH, touching, true, K_FOREVER);
-    }
-    if (reset) {
-        return;
     }
 
     released_from_hold =
@@ -2947,13 +3107,15 @@ static void iqs9151_process_frame(struct iqs9151_data *data,
                                 suppress_cursor_tail, cursor_dx, cursor_dy);
 
     LOG_DBG("rel x=%d y=%d info=0x%04x tp=0x%04x finger=%d f1x=%u f1y=%u f2x=%u f2y=%u str=%u area=%u",
-            frame->rel_x, frame->rel_y, frame->info_flags, frame->trackpad_flags,
-            frame->finger_count, frame->finger1_x, frame->finger1_y,
-            frame->finger2_x, frame->finger2_y,
-            frame->finger1_strength, frame->finger1_area);
-    LOG_DBG("gesture_state: hold_button=0x%04x 2f_mode=%d",
+            raw_frame->rel_x, raw_frame->rel_y, raw_frame->info_flags, raw_frame->trackpad_flags,
+            raw_frame->finger_count, raw_frame->finger1_x, raw_frame->finger1_y,
+            raw_frame->finger2_x, raw_frame->finger2_y,
+            raw_frame->finger1_strength, raw_frame->finger1_area);
+    LOG_DBG("gesture_state: hold_button=0x%04x 2f_mode=%d gate=%d lo=%d",
             data->hold_button,
-            data->two_finger.mode);
+            data->two_finger.mode,
+            data->one_finger_strength_active ? 1 : 0,
+            data->one_finger_liftoff_suppress ? 1 : 0);
 
     iqs9151_update_inertia_ema(data, frame, &prev_frame, &two_result, now_ms,
                                released_from_hold, cursor_moving,
@@ -3497,6 +3659,7 @@ static int iqs9151_init(const struct device *dev) {
     iqs9151_three_finger_reset(data);
     data->hold_button = 0U;
     iqs9151_reset_finger_history(data);
+    iqs9151_reset_1f_strength_state(data);
     gpio_init_callback(&data->gpio_cb, iqs9151_gpio_cb,
                         BIT(cfg->irq_gpio.pin));
     ret = gpio_add_callback(cfg->irq_gpio.port, &data->gpio_cb);
@@ -3562,6 +3725,7 @@ void iqs9151_test_context_init(void *ctx, const struct device *dev) {
     iqs9151_three_finger_reset(data);
     data->hold_button = 0U;
     iqs9151_reset_finger_history(data);
+    iqs9151_reset_1f_strength_state(data);
 }
 
 void iqs9151_test_cancel_pending_work(void *ctx) {
@@ -3588,6 +3752,8 @@ void iqs9151_test_process_frame(void *ctx,
         .finger_count = frame->finger_count,
         .finger1_x = frame->finger1_x,
         .finger1_y = frame->finger1_y,
+        .finger1_strength = frame->finger1_strength,
+        .finger1_area = frame->finger1_area,
         .finger2_x = frame->finger2_x,
         .finger2_y = frame->finger2_y,
     };

@@ -3,6 +3,7 @@ export type Lang = "ja" | "en";
 export type SettingSection =
   | "pointer"
   | "pointer_accel"
+  | "pointer_touch"
   | "inertia_cursor"
   | "inertia_scroll"
   | "gesture_1f"
@@ -199,6 +200,37 @@ export const IQS9151_SETTINGS_SCHEMA: SettingSchemaItem[] = [
     description: {
       ja: "この指速度以上は高速側倍率で一定になります（標準: 160）",
       en: "Finger speed at or above which High-Speed Gain saturates (default: 160).",
+    },
+  },
+
+  // 1F Touch & Lift-off Guard (2)
+  {
+    key: "1f_touch_strength_min",
+    section: "pointer_touch",
+    type: "int32",
+    defaultValue: 0,
+    min: 0,
+    max: 4000,
+    step: 50,
+    label: { ja: "浮き指除去しきい値（0=無効）", en: "Hover Rejection Threshold (0 = Off)" },
+    description: {
+      ja: "1本指タッチとみなす最小接触強度。値を上げると指を浮かせた状態での誤反応を抑えられます（解除時は自動で 75% ヒステリシスを適用。0 で無効）",
+      en: "Minimum contact strength required to accept a 1F touch (auto 75% release hysteresis). Higher values reject floating-finger hover; set to 0 to disable.",
+    },
+  },
+  {
+    key: "1f_liftoff_drop_pct",
+    section: "pointer_touch",
+    type: "int32",
+    defaultValue: 0,
+    min: 0,
+    max: 50,
+    step: 1,
+    unit: "%",
+    label: { ja: "離脱時ブレ抑制（0=無効）", en: "Lift-off Spike Guard (0 = Off)" },
+    description: {
+      ja: "位置合わせ後に指を離す瞬間、接触強度が前フレーム比でこの割合以上急落した際の重心ズレ・慣性誤爆を抑止します（高速フリック時は自動バイパス。推奨: 10〜15%、0 で無効）",
+      en: "Suppress cursor jump and false inertia when contact strength drops sharply on finger lift-off after aiming (auto-bypassed during fast flicks; recommended: 10–15%, 0 to disable).",
     },
   },
 
@@ -929,12 +961,12 @@ export const SNAPSHOT_V1_LEGACY_INT_KEYS = [
   "3f_swipe_threshold",
 ] as const;
 
-export const SNAPSHOT_BOOL_KEYS = [
+export const SNAPSHOT_V2_LEGACY_BOOL_KEYS = [
   ...SNAPSHOT_V1_LEGACY_BOOL_KEYS,
   "ptr_cursor_accel_enable",
 ] as const;
 
-export const SNAPSHOT_INT_KEYS = [
+export const SNAPSHOT_V2_LEGACY_INT_KEYS = [
   ...SNAPSHOT_V1_LEGACY_INT_KEYS,
   "ptr_cursor_accel_min_pct",
   "ptr_cursor_accel_max_pct",
@@ -942,10 +974,19 @@ export const SNAPSHOT_INT_KEYS = [
   "ptr_cursor_accel_max_speed",
 ] as const;
 
+export const SNAPSHOT_BOOL_KEYS = SNAPSHOT_V2_LEGACY_BOOL_KEYS;
+
+export const SNAPSHOT_INT_KEYS = [
+  ...SNAPSHOT_V2_LEGACY_INT_KEYS,
+  "1f_touch_strength_min",
+  "1f_liftoff_drop_pct",
+] as const;
+
 export const SNAPSHOT_LAYOUTS: readonly {
   readonly boolKeys: readonly string[];
   readonly intKeys: readonly string[];
 }[] = [
   { boolKeys: SNAPSHOT_BOOL_KEYS, intKeys: SNAPSHOT_INT_KEYS },
+  { boolKeys: SNAPSHOT_V2_LEGACY_BOOL_KEYS, intKeys: SNAPSHOT_V2_LEGACY_INT_KEYS },
   { boolKeys: SNAPSHOT_V1_LEGACY_BOOL_KEYS, intKeys: SNAPSHOT_V1_LEGACY_INT_KEYS },
 ];

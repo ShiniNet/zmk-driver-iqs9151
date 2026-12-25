@@ -266,6 +266,26 @@ config INPUT_IQS9151_1F_TAP_MOVE
     help
       Maximum accumulated movement for 1F tap detection (driver-side).
 
+config INPUT_IQS9151_1F_TOUCH_STRENGTH_MIN
+    int "IQS9151 1F soft touch strength minimum (0=off)"
+    range 0 4000
+    default 0
+    help
+      Minimum finger1_strength required to accept a 1F touch in the driver
+      (hover / floating-finger rejection). Once active, touch releases when
+      finger1_strength falls below 75% of this value (hysteresis).
+      Default 0 disables the software gate for backward compatibility.
+
+config INPUT_IQS9151_1F_LIFTOFF_DROP_PCT
+    int "IQS9151 1F lift-off strength drop guard (%, 0=off)"
+    range 0 50
+    default 0
+    help
+      Suppress 1F cursor movement, inertia history, and tap movement
+      accumulation when finger1_strength drops by at least this percentage
+      from the previous frame (lift-off peel-off centroid spike suppression).
+      Default 0 disables the guard for backward compatibility.
+
 config INPUT_IQS9151_1F_PRESSHOLD_ENABLE
     bool "IQS9151 single-finger press/hold enable"
     default y

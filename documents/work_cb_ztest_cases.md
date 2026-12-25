@@ -97,6 +97,11 @@
 |58|`test_cursor_accel_seeds_inertia_with_accelerated_delta`|1F カーソル加速度適用後の移動量でカーソル慣性が滑らかに開始|
 |59|`test_touch_tracks_first_and_last_finger`|最初の接触と最後の指の離脱で `BTN_TOUCH` の押下/解放、`SHOW_RESET` 時の解放と再接触、無効時は出力なし|
 |60|`test_event_mode_preserves_settings_and_enables_touch_if_requested`|既存の設定を保ち、タッチ出力が有効なときだけ `TP_TOUCH_EVENT_EN` をセット|
+|61|`test_1f_strength_gate_rejects_hover_and_uses_75pct_hysteresis`|1F ソフトタッチ強度ゲートでホバー除去・仮想着地フレームの `rel` 抑止・75% ヒステリシス解除|
+|62|`test_1f_strength_gate_rescues_tap_from_hover_approach_drift`|ホバー接近中のドリフトを除去し、実接触後の軽タップが `1F_TAP_MOVE` 内でクリック成立|
+|63|`test_1f_liftoff_drop_guard_suppresses_spike_and_false_inertia`|離脱時の強度急落フレームでの重心跳ね出力と慣性カーソル誤爆を抑止|
+|64|`test_1f_liftoff_drop_guard_preserves_intentional_fast_flick_inertia`|意図的な高速フリック時はリフトオフ抑止をバイパスし、3フレーム以上の強度低下を跨いでもカーソル慣性が正常発動|
+|65|`test_1f_liftoff_drop_guard_recovers_when_strength_rises`|強度急落抑止後に再度押し込んだ（強度上昇）場合、即座に通常カーソル出力へ復帰|
 
 ## 補足
 

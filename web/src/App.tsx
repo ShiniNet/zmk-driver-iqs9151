@@ -348,6 +348,7 @@ function StudioWorkspace({ demoMode, lang, deviceName, onDisconnect }: StudioWor
     const grouped: Record<SettingSection, SettingSchemaItem[]> = {
       pointer: [],
       pointer_accel: [],
+      pointer_touch: [],
       inertia_cursor: [],
       inertia_scroll: [],
       gesture_1f: [],
@@ -444,6 +445,8 @@ function StudioWorkspace({ demoMode, lang, deviceName, onDisconnect }: StudioWor
   );
   const hasAccelSupport =
     demoMode || Boolean(currentEntries["ptr_cursor_accel_enable"]);
+  const hasTouchGuardSupport =
+    demoMode || Boolean(currentEntries["1f_touch_strength_min"]);
 
   return (
     <div className="workspace">
@@ -758,7 +761,7 @@ function StudioWorkspace({ demoMode, lang, deviceName, onDisconnect }: StudioWor
                         : "Smoothly scale 1F cursor gain by finger speed for both slow precision and rapid screen traversal."}
                     </p>
                     {!hasAccelSupport && (
-                      <p className="legacy-note">
+                      <p className="legacy-note" data-testid="legacy-note-accel">
                         {lang === "ja"
                           ? "※ 接続中のファームウェアはカーソル加速度に未対応です（最新版へ更新すると有効になります）。"
                           : "* Connected firmware does not support cursor acceleration (update firmware to enable)."}
@@ -792,6 +795,29 @@ function StudioWorkspace({ demoMode, lang, deviceName, onDisconnect }: StudioWor
                     )}
                   </div>
                 </details>
+              </section>
+
+              <section className="card">
+                <h2>
+                  {lang === "ja"
+                    ? "1本指 タッチ感度・浮き指補正"
+                    : "Single-Finger Touch & Lift-off Guard"}
+                </h2>
+                <p className="muted">
+                  {lang === "ja"
+                    ? "指を浮かせた状態での誤反応（ホバー）や、位置合わせ後に指を離す瞬間のカーソルズレ・慣性誤爆を抑えます。"
+                    : "Prevent floating-finger hover activation and cursor drift or false inertia when lifting your finger to click."}
+                </p>
+                {!hasTouchGuardSupport && (
+                  <p className="legacy-note" data-testid="legacy-note-touch-guard">
+                    {lang === "ja"
+                      ? "※ 接続中のファームウェアは浮き指・離脱補正に未対応です（最新版へ更新すると有効になります）。"
+                      : "* Connected firmware does not support hover/lift-off guard (update firmware to enable)."}
+                  </p>
+                )}
+                <div className="settings-list">
+                  {renderSectionItems(sectionsMap.pointer_touch)}
+                </div>
               </section>
             </div>
           )}

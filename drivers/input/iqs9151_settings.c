@@ -44,15 +44,15 @@ LOG_MODULE_DECLARE(iqs9151, CONFIG_INPUT_IQS9151_LOG_LEVEL);
  *   [2] opcode = 0x01
  *   [3] status (0 = OK)
  *   [4] bool_count (20)
- *   [5] int_count (37)
+ *   [5] int_count (39)
  *   [6] node_count
  *   [7] reserved (0)
  *   Repeated node_count times:
  *     [0] source (0 = central, 1.. = peripheral)
  *     [1] entry_flags (bit0: HAS_DEFAULTS)
- *     [2..78]   values: bool_bits[3] + int16_le[37] (77 bytes)
- *     [79..86]  unsaved_bits[8] (bits 0..19 = bools, bits 20..56 = ints)
- *     [87..163] optional defaults: bool_bits[3] + int16_le[37] (77 bytes, if HAS_DEFAULTS)
+ *     [2..82]   values: bool_bits[3] + int16_le[39] (81 bytes)
+ *     [83..90]  unsaved_bits[8] (bits 0..19 = bools, bits 20..58 = ints)
+ *     [91..171] optional defaults: bool_bits[3] + int16_le[39] (81 bytes, if HAS_DEFAULTS)
  */
 #define IQS9151_SNAP_MAGIC 0x51U
 #define IQS9151_SNAP_VERSION 0x01U
@@ -66,7 +66,7 @@ LOG_MODULE_DECLARE(iqs9151, CONFIG_INPUT_IQS9151_LOG_LEVEL);
 #define IQS9151_SNAP_STATUS_BAD_REQ 0x01U
 
 #define IQS9151_SNAP_BOOL_COUNT 20U
-#define IQS9151_SNAP_INT_COUNT 37U
+#define IQS9151_SNAP_INT_COUNT 39U
 #define IQS9151_SNAP_TOTAL_COUNT (IQS9151_SNAP_BOOL_COUNT + IQS9151_SNAP_INT_COUNT)
 #define IQS9151_SNAP_BOOL_BYTES ((IQS9151_SNAP_BOOL_COUNT + 7U) / 8U)
 #define IQS9151_SNAP_VALUES_SIZE (IQS9151_SNAP_BOOL_BYTES + (IQS9151_SNAP_INT_COUNT * 2U))
@@ -175,13 +175,17 @@ IQS9151_DEFINE_INT_SETTING(iqs9151_s_in_scroll_min_samples, "in_scroll_min_sampl
 IQS9151_DEFINE_INT_SETTING(iqs9151_s_in_scroll_min_speed, "in_scroll_min_speed",
                            CONFIG_INPUT_IQS9151_SCROLL_INERTIA_MIN_AVG_SPEED, 1, 500);
 
-/* 1-finger gesture settings (8) */
+/* 1-finger gesture & touch guard settings (10) */
 IQS9151_DEFINE_BOOL_SETTING(iqs9151_s_1f_tap_enable, "1f_tap_enable",
                             IS_ENABLED(CONFIG_INPUT_IQS9151_1F_TAP_ENABLE));
 IQS9151_DEFINE_INT_SETTING(iqs9151_s_1f_tap_max_ms, "1f_tap_max_ms",
                            CONFIG_INPUT_IQS9151_1F_TAP_MAX_MS, 1, 1000);
 IQS9151_DEFINE_INT_SETTING(iqs9151_s_1f_tap_move, "1f_tap_move",
                            CONFIG_INPUT_IQS9151_1F_TAP_MOVE, 1, 1000);
+IQS9151_DEFINE_INT_SETTING(iqs9151_s_1f_touch_strength_min, "1f_touch_strength_min",
+                           CONFIG_INPUT_IQS9151_1F_TOUCH_STRENGTH_MIN, 0, 4000);
+IQS9151_DEFINE_INT_SETTING(iqs9151_s_1f_liftoff_drop_pct, "1f_liftoff_drop_pct",
+                           CONFIG_INPUT_IQS9151_1F_LIFTOFF_DROP_PCT, 0, 50);
 IQS9151_DEFINE_BOOL_SETTING(iqs9151_s_1f_tap_drag_enable, "1f_tap_drag_enable",
                             IS_ENABLED(CONFIG_INPUT_IQS9151_1F_PRESSHOLD_ENABLE));
 IQS9151_DEFINE_INT_SETTING(iqs9151_s_1f_tap_drag_gap_ms, "1f_tap_drag_gap_ms",
@@ -319,6 +323,10 @@ static void iqs9151_apply_custom_settings(void) {
     cfg.tap_1f_enable = read_bool_or(&iqs9151_s_1f_tap_enable, cfg.tap_1f_enable);
     cfg.tap_1f_max_ms = (uint16_t)read_int32_or(&iqs9151_s_1f_tap_max_ms, cfg.tap_1f_max_ms);
     cfg.tap_1f_move = read_int32_or(&iqs9151_s_1f_tap_move, cfg.tap_1f_move);
+    cfg.touch_1f_strength_min =
+        (uint16_t)read_int32_or(&iqs9151_s_1f_touch_strength_min, cfg.touch_1f_strength_min);
+    cfg.liftoff_1f_drop_pct =
+        (uint8_t)read_int32_or(&iqs9151_s_1f_liftoff_drop_pct, cfg.liftoff_1f_drop_pct);
     cfg.tap_drag_1f_enable = read_bool_or(&iqs9151_s_1f_tap_drag_enable, cfg.tap_drag_1f_enable);
     cfg.tap_drag_1f_gap_ms =
         (uint16_t)read_int32_or(&iqs9151_s_1f_tap_drag_gap_ms, cfg.tap_drag_1f_gap_ms);
@@ -462,6 +470,8 @@ static const struct zmk_custom_setting *const iqs9151_snap_int_settings[] = {
     &iqs9151_s_ptr_cursor_accel_max_pct,
     &iqs9151_s_ptr_cursor_accel_min_speed,
     &iqs9151_s_ptr_cursor_accel_max_speed,
+    &iqs9151_s_1f_touch_strength_min,
+    &iqs9151_s_1f_liftoff_drop_pct,
 };
 
 BUILD_ASSERT(ARRAY_SIZE(iqs9151_snap_bool_settings) == IQS9151_SNAP_BOOL_COUNT,

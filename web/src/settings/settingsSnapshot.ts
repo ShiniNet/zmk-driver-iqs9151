@@ -47,9 +47,10 @@ export interface DecodedSnapshot {
 
 /**
  * Decodes a compact binary snapshot returned by the shininet__iqs9151 custom RPC
- * subsystem. Supports both the current 57-key layout (20 bools, 37 ints) and the
- * legacy 52-key layout (19 bools, 33 ints). Returns null if the payload header or
- * dimensions do not match any known layout so callers fall back cleanly.
+ * subsystem. Supports the current 59-key layout (20 bools, 39 ints), the legacy
+ * 57-key layout (20 bools, 37 ints), and the legacy 52-key layout (19 bools,
+ * 33 ints). Returns null if the payload header or dimensions do not match any
+ * known layout so callers fall back cleanly.
  */
 export function decodeGetSnapshotResponse(
   raw: Uint8Array,

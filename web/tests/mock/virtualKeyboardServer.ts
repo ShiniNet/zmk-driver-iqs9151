@@ -27,6 +27,8 @@ import {
   SNAPSHOT_INT_KEYS,
   SNAPSHOT_V1_LEGACY_BOOL_KEYS,
   SNAPSHOT_V1_LEGACY_INT_KEYS,
+  SNAPSHOT_V2_LEGACY_BOOL_KEYS,
+  SNAPSHOT_V2_LEGACY_INT_KEYS,
 } from "../../src/settingsSchema";
 
 const SNAP_MAGIC = 0x51;
@@ -39,7 +41,7 @@ const SNAP_STATUS_OK = 0x00;
 const SOURCE_CENTRAL = 0;
 const SOURCE_ALL = 0xffffffff;
 
-export type SnapshotMode = "v2" | "v1_legacy" | "unsupported";
+export type SnapshotMode = "v3" | "v2_legacy" | "v2" | "v1_legacy" | "unsupported";
 export type VirtualLockState = "locked" | "unlocked";
 
 export interface VirtualSettingRecord {
@@ -159,6 +161,12 @@ export class VirtualIqs9151Keyboard {
       return new Set<string>([
         ...SNAPSHOT_V1_LEGACY_BOOL_KEYS,
         ...SNAPSHOT_V1_LEGACY_INT_KEYS,
+      ]);
+    }
+    if (this.snapshotMode === "v2_legacy") {
+      return new Set<string>([
+        ...SNAPSHOT_V2_LEGACY_BOOL_KEYS,
+        ...SNAPSHOT_V2_LEGACY_INT_KEYS,
       ]);
     }
     return new Set<string>(IQS9151_SETTINGS_SCHEMA.map((s) => s.key));
@@ -549,9 +557,17 @@ export class VirtualIqs9151Keyboard {
         : this.resolveTargetNodes(targetByte);
 
     const boolKeys =
-      this.snapshotMode === "v1_legacy" ? SNAPSHOT_V1_LEGACY_BOOL_KEYS : SNAPSHOT_BOOL_KEYS;
+      this.snapshotMode === "v1_legacy"
+        ? SNAPSHOT_V1_LEGACY_BOOL_KEYS
+        : this.snapshotMode === "v2_legacy"
+          ? SNAPSHOT_V2_LEGACY_BOOL_KEYS
+          : SNAPSHOT_BOOL_KEYS;
     const intKeys =
-      this.snapshotMode === "v1_legacy" ? SNAPSHOT_V1_LEGACY_INT_KEYS : SNAPSHOT_INT_KEYS;
+      this.snapshotMode === "v1_legacy"
+        ? SNAPSHOT_V1_LEGACY_INT_KEYS
+        : this.snapshotMode === "v2_legacy"
+          ? SNAPSHOT_V2_LEGACY_INT_KEYS
+          : SNAPSHOT_INT_KEYS;
 
     const boolCount = boolKeys.length;
     const intCount = intKeys.length;

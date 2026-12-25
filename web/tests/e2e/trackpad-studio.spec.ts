@@ -207,12 +207,74 @@ test.describe("IQS9151 Trackpad Studio - Virtual Keyboard Edge Cases", () => {
     try {
       await connectViaSerial(page, url);
 
-      await expect(page.locator(".legacy-note")).toBeVisible();
+      await expect(page.getByTestId("legacy-note-accel")).toBeVisible();
+      await expect(page.getByTestId("legacy-note-touch-guard")).toBeVisible();
       await expect(checkboxInput(page, "ptr_cursor_accel_enable")).toBeDisabled();
+      await expect(numberInput(page, "1f_touch_strength_min")).toBeDisabled();
+      await expect(numberInput(page, "1f_liftoff_drop_pct")).toBeDisabled();
       await expect(numberInput(page, "ptr_cursor_speed")).toBeEnabled();
 
       await numberInput(page, "ptr_cursor_speed").fill("125");
       await expect.poll(() => kb.getNodeSetting(0, "ptr_cursor_speed")?.ram).toBe(125);
+    } finally {
+      await kb.stop();
+    }
+  });
+
+  test("4b. Legacy v2 snapshot (57 keys, no touch guard) keeps accel enabled and disables touch guard", async ({
+    page,
+  }) => {
+    const kb = new VirtualIqs9151Keyboard({
+      sources: [0, 1],
+      snapshotMode: "v2_legacy",
+    });
+    const url = await kb.start();
+    try {
+      await connectViaSerial(page, url);
+
+      await expect(page.getByTestId("legacy-note-accel")).toHaveCount(0);
+      await expect(page.getByTestId("legacy-note-touch-guard")).toBeVisible();
+      await expect(checkboxInput(page, "ptr_cursor_accel_enable")).toBeEnabled();
+      await expect(numberInput(page, "1f_touch_strength_min")).toBeDisabled();
+      await expect(numberInput(page, "1f_liftoff_drop_pct")).toBeDisabled();
+    } finally {
+      await kb.stop();
+    }
+  });
+
+  test("4c. Current snapshot (59 keys) edits and saves 1F hover rejection & lift-off guard", async ({
+    page,
+  }) => {
+    const kb = new VirtualIqs9151Keyboard({
+      sources: [0, 1],
+      snapshotMode: "v3",
+      initialOverrides: {
+        0: {
+          "1f_touch_strength_min": { ram: 600, flash: 600, defaultValue: 600 },
+          "1f_liftoff_drop_pct": { ram: 12, flash: 12, defaultValue: 12 },
+        },
+        1: {
+          "1f_touch_strength_min": { ram: 600, flash: 600, defaultValue: 600 },
+          "1f_liftoff_drop_pct": { ram: 12, flash: 12, defaultValue: 12 },
+        },
+      },
+    });
+    const url = await kb.start();
+    try {
+      await connectViaSerial(page, url);
+
+      await expect(page.getByTestId("legacy-note-touch-guard")).toHaveCount(0);
+      await expect(numberInput(page, "1f_touch_strength_min")).toHaveValue("600");
+      await expect(numberInput(page, "1f_liftoff_drop_pct")).toHaveValue("12");
+
+      await numberInput(page, "1f_touch_strength_min").fill("750");
+      await numberInput(page, "1f_liftoff_drop_pct").fill("15");
+      await expect.poll(() => kb.getNodeSetting(0, "1f_touch_strength_min")?.ram).toBe(750);
+      await expect.poll(() => kb.getNodeSetting(0, "1f_liftoff_drop_pct")?.ram).toBe(15);
+
+      await page.getByTestId("btn-save").click();
+      await expect.poll(() => kb.getNodeSetting(0, "1f_touch_strength_min")?.flash).toBe(750);
+      await expect.poll(() => kb.getNodeSetting(0, "1f_liftoff_drop_pct")?.flash).toBe(15);
     } finally {
       await kb.stop();
     }

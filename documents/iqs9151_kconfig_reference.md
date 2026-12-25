@@ -9,7 +9,7 @@
 | - | - | - | - |
 |`CONFIG_INPUT_IQS9151`|bool|`y`|IQS9151ドライバ有効化|
 |`CONFIG_INPUT_IQS9151_REPORT_TOUCH`|bool|`n`|最初の指が触れたときに `INPUT_BTN_TOUCH` の押下、最後の指が離れたときに解放を出力|
-|`CONFIG_INPUT_IQS9151_CUSTOM_SETTINGS`|bool|`n` (`depends on ZMK_CUSTOM_SETTINGS`)|`zmk-feature-custom-settings` へ `shininet__iqs9151` サブシステム（全 57 項目：ポインター/回転・1F カーソル加速度・慣性・1F/2F/3F ジェスチャー）と専用 Web UI URL を登録し、実行時変更・NVS 永続化・Split Relay 同期を有効化|
+|`CONFIG_INPUT_IQS9151_CUSTOM_SETTINGS`|bool|`n` (`depends on ZMK_CUSTOM_SETTINGS`)|`zmk-feature-custom-settings` へ `shininet__iqs9151` サブシステム（全 59 項目：ポインター/回転・1F カーソル加速度・1F 浮き指/離脱補正・慣性・1F/2F/3F ジェスチャー）と専用 Web UI URL を登録し、実行時変更・NVS 永続化・Split Relay 同期を有効化|
 |`CONFIG_INPUT_IQS9151_LOG_LEVEL`|int|`INPUT_LOG_LEVEL` (LOG有効時), それ以外 `0`|ドライバログレベル|
 |`CONFIG_INPUT_IQS9151_INIT_PRIORITY`|int|`80`|ドライバ初期化優先度|
 
@@ -72,6 +72,8 @@ DYA Studio / 専用 Web UI を導入しない ZMK 環境でも静的に設定で
 |`CONFIG_INPUT_IQS9151_1F_TAP_ENABLE`|bool|`y`|1F Tap 有効/無効|
 |`CONFIG_INPUT_IQS9151_1F_TAP_MAX_MS`|int|`250`|1F Tap/2回目Tap 判定の最大時間|
 |`CONFIG_INPUT_IQS9151_1F_TAP_MOVE`|int|`50`|1F Tap 移動しきい値|
+|`CONFIG_INPUT_IQS9151_1F_TOUCH_STRENGTH_MIN`|int|`0`|1F ソフトタッチ強度しきい値（`0..4000`、`0`=無効）。浮き指（ホバー）除去用。解除時は 75% ヒステリシスを自動適用|
+|`CONFIG_INPUT_IQS9151_1F_LIFTOFF_DROP_PCT`|int|`0`|1F リフトオフ強度急落ガード（`0..50`%、`0`=無効）。前フレーム比で強度が指定割合以上急落した際、離脱時の重心跳ね出力・慣性履歴登録・タップ移動加算を抑制|
 |`CONFIG_INPUT_IQS9151_1F_PRESSHOLD_ENABLE`|bool|`y`|1F deferred-click/drag 有効/無効|
 |`CONFIG_INPUT_IQS9151_1F_TAPDRAG_GAP_MAX_MS`|int|`160`|1F Tap後にBTN0を保持して2回目タッチを待つ最大時間|
 |`CONFIG_INPUT_IQS9151_1F_TAPDRAG_LOCK_ENABLE`|bool|`n`|1F TapDrag ロック（ドラッグ保持）有効/無効|
@@ -122,10 +124,11 @@ DYA Studio / 専用 Web UI を導入しない ZMK 環境でも静的に設定で
 
 ## 7. DYA Studio / IQS9151 Trackpad Studio Custom Settings マッピング（任意オプション）
 
-`CONFIG_INPUT_IQS9151_CUSTOM_SETTINGS=y` を有効にすると、サブシステム ID `shininet__iqs9151`（外部 UI URL: `https://shininet.github.io/zmk-driver-iqs9151/`）として以下の全 57 項目が登録されます（上記セクション 4〜6 の全 Kconfig に対応）。
+`CONFIG_INPUT_IQS9151_CUSTOM_SETTINGS=y` を有効にすると、サブシステム ID `shininet__iqs9151`（外部 UI URL: `https://shininet.github.io/zmk-driver-iqs9151/`）として以下の全 59 項目が登録されます（上記セクション 4〜6 の全 Kconfig に対応）。
 
 - **Pointer / Scroll / Rotation（7 項目）**: `ptr_cursor_speed`, `ptr_scroll_speed`, `ptr_rotation_deg`, `ptr_cursor_inv_x`, `ptr_cursor_inv_y`, `ptr_scroll_inv_x`, `ptr_scroll_inv_y`
-- **1F Cursor Acceleration（5 項目）**: `ptr_cursor_accel_enable`, `ptr_cursor_accel_min_pct`, `ptr_cursor_accel_max_pct`, [`ptr_cursor_accel_min_speed`, `ptr_cursor_accel_max_speed`]
+- **1F Cursor Acceleration（5 項目）**: `ptr_cursor_accel_enable`, `ptr_cursor_accel_min_pct`, `ptr_cursor_accel_max_pct`, `ptr_cursor_accel_min_speed`, `ptr_cursor_accel_max_speed`
+- **1F Touch & Lift-off Guard（2 項目）**: `1f_touch_strength_min`, `1f_liftoff_drop_pct`
 - **Inertia（12 項目）**: `in_cursor_enable`, `in_cursor_decay`, `in_cursor_window_ms`, `in_cursor_stale_ms`, `in_cursor_min_samples`, `in_cursor_min_speed`, `in_scroll_enable`, `in_scroll_decay`, `in_scroll_window_ms`, `in_scroll_stale_ms`, `in_scroll_min_samples`, `in_scroll_min_speed`
 - **1F（8 項目）**: `1f_tap_enable`, `1f_tap_max_ms`, `1f_tap_move`, `1f_tap_drag_enable`, `1f_tap_drag_gap_ms`, `1f_drag_lock_enable`, `1f_drag_lock_ms`, `1f_drag_lock_timeout_ms`
 - **2F（16 項目）**: `2f_tap_enable`, `2f_tap_max_ms`, `2f_tap_move`, `2f_tap_drag_enable`, `2f_tap_drag_gap_ms`, `2f_drag_lock_enable`, `2f_drag_lock_ms`, `2f_drag_lock_timeout_ms`, `2f_scroll_v_enable`, `2f_scroll_h_enable`, `2f_scroll_start_move`, `2f_scroll_snap_enable`, `2f_scroll_snap_angle`, `2f_pinch_enable`, `2f_pinch_start_dist`, `2f_pinch_wheel_gain`

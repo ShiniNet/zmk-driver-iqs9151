@@ -18,6 +18,8 @@ struct iqs9151_test_frame {
     uint16_t finger1_y;
     uint16_t finger2_x;
     uint16_t finger2_y;
+    uint16_t finger1_strength;
+    uint16_t finger1_area;
 };
 
 enum iqs9151_test_event_type {
