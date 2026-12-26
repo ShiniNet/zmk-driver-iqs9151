@@ -1,0 +1,14 @@
+# OS / Editor
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*.swo
+*~
+
+# Local build / ZTEST / Python cache
+build/
+twister-out*/
+__pycache__/
+*.py[cod]
+.venv/
