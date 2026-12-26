@@ -2343,4 +2343,113 @@ ZTEST_F(iqs9151_work_cb, test_1f_liftoff_drop_guard_recovers_when_strength_rises
     zassert_equal(fixture->log.events[1].value, 1);
 }
 
+ZTEST_F(iqs9151_work_cb,
+        test_two_finger_tapdrag_two_to_one_empty_finger1_slot_keeps_hold_with_strength_gate) {
+    struct iqs9151_runtime_config cfg;
+    iqs9151_get_runtime_config(&cfg);
+    cfg.touch_1f_strength_min = 850;
+    cfg.liftoff_1f_drop_pct = 12;
+    iqs9151_set_runtime_config(&cfg);
+
+    const uint16_t two_flags =
+        IQS9151_TP_FINGER1_CONFIDENCE | IQS9151_TP_FINGER2_CONFIDENCE | 2U;
+    const uint16_t one_mov_flags =
+        IQS9151_TP_FINGER1_CONFIDENCE | IQS9151_TP_FINGER2_CONFIDENCE |
+        IQS9151_TP_MOVEMENT_DETECTED | 1U;
+    struct iqs9151_test_frame first_tap_down =
+        make_frame(2U, two_flags, 0, 0, 0, 1760, 1233, 609, 2314);
+    first_tap_down.finger1_strength = 2000;
+    const struct iqs9151_test_frame tap_up =
+        make_frame(0U, 0U, 0, 0, 0, UINT16_MAX, UINT16_MAX, UINT16_MAX, UINT16_MAX);
+    struct iqs9151_test_frame second_down =
+        make_frame(2U, two_flags, 0, 0, 0, 1785, 1302, 687, 2323);
+    second_down.finger1_strength = 1800;
+    /* Finger 1 lifted: Slot 1 becomes 0xFFFF / strength=0 while Finger 2 drags with rel X/Y. */
+    const struct iqs9151_test_frame one_f2_still =
+        make_frame(1U, one_mov_flags, 0, 0, 0, UINT16_MAX, UINT16_MAX, 617, 2129);
+    const struct iqs9151_test_frame one_f2_move =
+        make_frame(1U, one_mov_flags, 37, -66, 0, UINT16_MAX, UINT16_MAX, 654, 2063);
+
+    iqs9151_test_process_frame(fixture->ctx, &first_tap_down, k_uptime_get());
+    iqs9151_test_process_frame(fixture->ctx, &tap_up, k_uptime_get());
+    k_msleep(60);
+    iqs9151_test_process_frame(fixture->ctx, &second_down, k_uptime_get());
+    iqs9151_test_process_frame(fixture->ctx, &one_f2_still, k_uptime_get());
+    zassert_equal(iqs9151_test_hold_button(fixture->ctx), INPUT_BTN_1,
+                  "BTN1 must stay held when Finger 1 is lifted and Finger 2 remains");
+
+    iqs9151_test_process_frame(fixture->ctx, &one_f2_move, k_uptime_get());
+    zassert_equal(iqs9151_test_hold_button(fixture->ctx), INPUT_BTN_1,
+                  "BTN1 must stay held while dragging with remaining Finger 2");
+
+    iqs9151_test_process_frame(fixture->ctx, &tap_up, k_uptime_get());
+
+    zassert_equal(fixture->log.count, 6U,
+                  "Expected BTN1 press, two REL_X/Y pairs, and BTN1 release");
+    zassert_equal(fixture->log.events[0].code, INPUT_BTN_1);
+    zassert_equal(fixture->log.events[0].value, 1);
+    zassert_equal(fixture->log.events[3].code, INPUT_REL_X);
+    zassert_equal(fixture->log.events[3].value, 37);
+    zassert_equal(fixture->log.events[4].code, INPUT_REL_Y);
+    zassert_equal(fixture->log.events[4].value, -66);
+    zassert_equal(fixture->log.events[5].code, INPUT_BTN_1);
+    zassert_equal(fixture->log.events[5].value, 0);
+    zassert_equal(iqs9151_test_hold_button(fixture->ctx), 0U);
+}
+
+ZTEST_F(iqs9151_work_cb,
+        test_three_finger_tapdrag_three_to_one_empty_finger1_slot_keeps_hold_with_strength_gate) {
+    struct iqs9151_runtime_config cfg;
+    iqs9151_get_runtime_config(&cfg);
+    cfg.touch_1f_strength_min = 850;
+    cfg.liftoff_1f_drop_pct = 12;
+    iqs9151_set_runtime_config(&cfg);
+
+    const uint16_t three_flags =
+        IQS9151_TP_FINGER1_CONFIDENCE | IQS9151_TP_FINGER2_CONFIDENCE | 3U;
+    const uint16_t two_flags =
+        IQS9151_TP_FINGER1_CONFIDENCE | IQS9151_TP_FINGER2_CONFIDENCE | 2U;
+    const uint16_t one_mov_flags =
+        IQS9151_TP_FINGER1_CONFIDENCE | IQS9151_TP_FINGER2_CONFIDENCE |
+        IQS9151_TP_MOVEMENT_DETECTED | 1U;
+    struct iqs9151_test_frame first_tap_down =
+        make_frame(3U, three_flags, 0, 0, 0, 2076, 974, 1099, 1338);
+    first_tap_down.finger1_strength = 1200;
+    const struct iqs9151_test_frame tap_up =
+        make_frame(0U, 0U, 0, 0, 0, UINT16_MAX, UINT16_MAX, UINT16_MAX, UINT16_MAX);
+    struct iqs9151_test_frame second_down =
+        make_frame(3U, three_flags, 0, 0, 0, 2056, 1049, 986, 1452);
+    second_down.finger1_strength = 1200;
+    struct iqs9151_test_frame two_mid =
+        make_frame(2U, two_flags, 0, 0, 0, 2049, 855, 773, 1599);
+    two_mid.finger1_strength = 1500;
+    /* Both Slot 1 & Slot 2 empty (only Slot 3 remains): rel X/Y still streams. */
+    const struct iqs9151_test_frame one_f3_move =
+        make_frame(1U, one_mov_flags, -10, 14, 0,
+                   UINT16_MAX, UINT16_MAX, UINT16_MAX, UINT16_MAX);
+
+    iqs9151_test_process_frame(fixture->ctx, &first_tap_down, k_uptime_get());
+    iqs9151_test_process_frame(fixture->ctx, &tap_up, k_uptime_get());
+    k_msleep(60);
+    iqs9151_test_process_frame(fixture->ctx, &second_down, k_uptime_get());
+    iqs9151_test_process_frame(fixture->ctx, &two_mid, k_uptime_get());
+    iqs9151_test_process_frame(fixture->ctx, &one_f3_move, k_uptime_get());
+    zassert_equal(iqs9151_test_hold_button(fixture->ctx), INPUT_BTN_2,
+                  "BTN2 must stay held when only Slot 3 remains after 3->2->1");
+
+    iqs9151_test_process_frame(fixture->ctx, &tap_up, k_uptime_get());
+
+    zassert_equal(fixture->log.count, 4U,
+                  "Expected BTN2 press, Slot 3 REL_X/Y, and BTN2 release");
+    zassert_equal(fixture->log.events[0].code, INPUT_BTN_2);
+    zassert_equal(fixture->log.events[0].value, 1);
+    zassert_equal(fixture->log.events[1].code, INPUT_REL_X);
+    zassert_equal(fixture->log.events[1].value, -10);
+    zassert_equal(fixture->log.events[2].code, INPUT_REL_Y);
+    zassert_equal(fixture->log.events[2].value, 14);
+    zassert_equal(fixture->log.events[3].code, INPUT_BTN_2);
+    zassert_equal(fixture->log.events[3].value, 0);
+    zassert_equal(iqs9151_test_hold_button(fixture->ctx), 0U);
+}
+
 ZTEST_SUITE(iqs9151_work_cb, NULL, iqs9151_work_cb_setup, iqs9151_work_cb_before, NULL, NULL);

@@ -102,6 +102,8 @@
 |63|`test_1f_liftoff_drop_guard_suppresses_spike_and_false_inertia`|離脱時の強度急落フレームでの重心跳ね出力と慣性カーソル誤爆を抑止|
 |64|`test_1f_liftoff_drop_guard_preserves_intentional_fast_flick_inertia`|意図的な高速フリック時はリフトオフ抑止をバイパスし、3フレーム以上の強度低下を跨いでもカーソル慣性が正常発動|
 |65|`test_1f_liftoff_drop_guard_recovers_when_strength_rises`|強度急落抑止後に再度押し込んだ（強度上昇）場合、即座に通常カーソル出力へ復帰|
+|66|`test_two_finger_tapdrag_two_to_one_empty_finger1_slot_keeps_hold_with_strength_gate`|1F強度ゲート有効時の 2F TapDrag `2->1` で指1スロットが空 (`0xFFFF`/`str=0`) になっても BTN1 保持と指2による `REL_X/Y` ドラッグを継続|
+|67|`test_three_finger_tapdrag_three_to_one_empty_finger1_slot_keeps_hold_with_strength_gate`|1F強度ゲート有効時の 3F TapDrag `3->2->1` で指1/2スロットが空 (`0xFFFF`/`str=0`) になっても BTN2 保持と指3による `REL_X/Y` ドラッグを継続|
 
 ## 補足
 

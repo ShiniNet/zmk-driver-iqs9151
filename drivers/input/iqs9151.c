@@ -2620,6 +2620,22 @@ static void iqs9151_apply_1f_strength_filters(struct iqs9151_data *data,
     }
 
     /* Single-finger (finger_count == 1) software hover gate & lift-off drop guard. */
+    const bool finger1_slot_empty =
+        (raw->finger1_x == UINT16_MAX) && (raw->finger1_y == UINT16_MAX);
+    if (finger1_slot_empty && data->one_finger_strength_active) {
+        /*
+         * IQS9151 keeps persistent per-finger tracking slots: after 2->1 or 3->1
+         * when Finger 1 is lifted while Finger 2/3 remains pressed, Slot 1 reports
+         * 0xFFFF and strength=0 even though the remaining finger continues streaming
+         * Relative X/Y. Keep the touch active instead of gating on the empty slot.
+         */
+        data->one_finger_liftoff_suppress = false;
+        data->one_finger_liftoff_bypass = false;
+        data->one_finger_prev_strength = 0U;
+        data->one_finger_prev_speed = 0U;
+        return;
+    }
+
     const uint16_t min_str = rt.touch_1f_strength_min;
     const uint8_t drop_pct = (uint8_t)MIN(rt.liftoff_1f_drop_pct, 50U);
 
